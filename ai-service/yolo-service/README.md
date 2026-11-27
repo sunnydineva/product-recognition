@@ -94,6 +94,9 @@ Enrollment accepts an optional display name and note alongside SKU. These are
 AI-side recognition hints only; inventory remains the canonical owner. The
 approval event sends the name (falling back to SKU when blank), barcode and note.
 
+The shared home page `/` links to `/enroll`, `/camera` and `/api/inventory/ui/`.
+Use the shared tunnel hostname for cross-service links.
+
 Enrollment also accepts optional `initial_quantity` (integer 0–2147483647,
 default 0). Preview stores it in the session; approve may override it, including
 with zero. It is sent as `ProductCreationRequested.initialQuantity`, not stored

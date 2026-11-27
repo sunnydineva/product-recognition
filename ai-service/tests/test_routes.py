@@ -222,10 +222,13 @@ class RouteTests(unittest.TestCase):
 
     def test_frontend_served_urls(self):
         with TestClient(self.yolo.app) as client:
-            for path in ("/enroll", "/camera", "/enroll.js", "/camera.js"):
+            for path in ("/", "/enroll", "/camera", "/enroll.js", "/camera.js"):
                 self.assertEqual(client.get(path).status_code, 200)
             enroll_page = client.get("/enroll").text
             camera_page = client.get("/camera").text
+            home = client.get("/").text
+            for target in ("/enroll", "/camera", "/api/inventory/ui/"):
+                self.assertIn(f'href="{target}"', home)
             enroll = client.get("/enroll.js").text
             camera = client.get("/camera.js").text
         for suffix in ("preview", "approve", "db-status/"):
@@ -389,10 +392,11 @@ class IngressTests(unittest.TestCase):
         for path in ("/enroll", "/enroll.js", "/camera", "/camera.js", "/docs",
                      "/docs/oauth2-redirect", "/openapi.json", "/redoc"):
             self.assertEqual(route(path), "http://127.0.0.1:18101")
+        self.assertEqual(route("/"), "http://127.0.0.1:18101")
         for path in ("/api/inventory/ui/", "/api/inventory/v1/products",
                      "/api/inventory/v3/api-docs", "/api/inventory/swagger-ui/index.html"):
             self.assertEqual(route(path), "http://127.0.0.1:8080")
-        for path in ("/", "/anything", "/api/yolo/unknown", "/recognize/unknown",
+        for path in ("/anything", "/api/yolo/unknown", "/recognize/unknown",
                      "/api/recognition/unknown", "/api/yolo/detect/extra",
                      "/camera/ws/extra", "/api/products/preview/session", "/catalog/a/b/images",
                      "/api/recognition/catalog/a/b/images", "/enrollXjs", "/health//"):

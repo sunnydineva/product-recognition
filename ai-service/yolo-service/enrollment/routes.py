@@ -77,6 +77,11 @@ class ApproveImagesRequest(BaseModel):
     initial_quantity: int | None = Field(default=None, strict=True, ge=0, le=MAX_INITIAL_QUANTITY)
 
 
+@router.get("/", include_in_schema=False)
+async def home_page():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
 @router.get("/enroll", include_in_schema=False)
 async def enroll_page():
     return FileResponse(STATIC_DIR / "enroll.html")

@@ -2,6 +2,11 @@ tunnel: ff0b1268-9018-4c25-bdb4-2e6578baf617
 credentials-file: /etc/cloudflared/credentials.json
 
 ingress:
+  # Shared home page; do not broaden the existing API allowlists.
+  - hostname: ai-product-recognition.my-expenses.xyz
+    path: ^/$
+    service: http://127.0.0.1:18101
+
   # DINOv2 canonical API, documentation and explicit legacy aliases.
   - hostname: ai-product-recognition.my-expenses.xyz
     path: ^/(api/recognition/(recognize|encode|health|settings|catalog/(skus|[^/]+/images))|recognize(/(health|docs(/oauth2-redirect)?|openapi[.]json|redoc))?|encode|catalog/(skus|[^/]+/images))/?$
