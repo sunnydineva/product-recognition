@@ -202,6 +202,7 @@ class RouteTests(unittest.TestCase):
         manager.start.return_value = {"status": "mock-start"}
         manager.stop.return_value = {"status": "mock-stop"}
         camera.BrowserCameraSession.return_value.process_frame.return_value = {"tracks": []}
+        close_before = camera.BrowserCameraSession.return_value.close.call_count
         api.modelYolo.names = {0: "test"}
         with TestClient(api.app) as client:
             for path, (method, aliases) in YOLO.items():
@@ -218,7 +219,27 @@ class RouteTests(unittest.TestCase):
                         self.assertEqual(response.status_code, 200, candidate)
                         if candidate.endswith("/stream"):
                             self.assertIn("multipart/x-mixed-replace", response.headers["content-type"])
-        self.assertEqual(camera.BrowserCameraSession.return_value.close.call_count, 2)
+        self.assertEqual(camera.BrowserCameraSession.return_value.close.call_count,
+                         close_before + 2)
+
+    def test_camera_ws_pushes_recognition_without_next_frame(self):
+        api = self.yolo
+        camera = api.test_modules["camera_control.router"]
+        camera.BrowserCameraSession.return_value.process_frame.return_value = {"tracks": []}
+        with TestClient(api.app) as client:
+            with client.websocket_connect("/api/yolo/camera/ws") as ws:
+                ws.send_bytes(b"mock-frame")
+                self.assertEqual(ws.receive_json(), {"tracks": []})
+                sink = camera.BrowserCameraSession.call_args.args[0]
+                event = {
+                    "track_id": 9, "status": "matched", "sku": "SKU",
+                    "similarity": 0.8,
+                    "time": "2026-11-27T00:00:00+00:00",
+                }
+                sink(event)
+                self.assertEqual(
+                    ws.receive_json(), {"recognition_events": [event]}
+                )
 
     def test_frontend_served_urls(self):
         with TestClient(self.yolo.app) as client:
@@ -227,7 +248,8 @@ class RouteTests(unittest.TestCase):
             enroll_page = client.get("/enroll").text
             camera_page = client.get("/camera").text
             home = client.get("/").text
-            for target in ("/enroll", "/camera", "/api/inventory/ui/"):
+            for target in ("/enroll", "/camera", "/api/inventory/ui/",
+                           "/yolo/docs", "/recognize/docs", "/api/inventory/swagger-ui/index.html"):
                 self.assertIn(f'href="{target}"', home)
             enroll = client.get("/enroll.js").text
             camera = client.get("/camera.js").text
@@ -367,6 +389,26 @@ class RouteTests(unittest.TestCase):
 
 
 class IngressTests(unittest.TestCase):
+    def test_shared_navigation_on_all_application_pages(self):
+        pages = {
+            ROOT / "yolo-service/enrollment/static/index.html": "/",
+            ROOT / "yolo-service/enrollment/static/enroll.html": "/enroll",
+            ROOT / "yolo-service/camera_control/static/camera.html": "/camera",
+            ROOT.parent / "backend/inventory-service/src/main/resources/static/ui/index.html":
+                "/api/inventory/ui/",
+        }
+        expected = ["/", "/camera", "/enroll", "/api/inventory/ui/",
+                    "/yolo/docs", "/recognize/docs", "/api/inventory/swagger-ui/index.html"]
+        for path, current in pages.items():
+            with self.subTest(page=str(path)):
+                html = path.read_text()
+                nav = re.search(r'<nav class="app-nav" aria-label="Навигация">(.*?)</nav>',
+                                html, re.S)
+                self.assertIsNotNone(nav)
+                self.assertEqual(re.findall(r'href="([^"]+)"', nav.group(1)), expected)
+                self.assertIn(f'href="{current}" aria-current="page"', nav.group(1))
+                self.assertIn("<details><summary>API документация</summary>", nav.group(1))
+
     def test_bounded_ingress_routing(self):
         rules = yaml.safe_load((ROOT / "cloudflared/config.yml").read_text())["ingress"]
         self.assertEqual(rules[-1], {"service": "http_status:404"})

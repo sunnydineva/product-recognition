@@ -6,7 +6,9 @@ const path = require("node:path");
 
 class Element {
     constructor() { this.children = []; this.textContent = ""; }
+    get firstChild() { return this.children[0] ?? null; }
     appendChild(child) { this.children.push(child); }
+    removeChild(child) { this.children = this.children.filter(item => item !== child); }
     replaceChildren() { this.children = []; }
     addEventListener() {}
     getContext() { return {clearRect() {}}; }
@@ -15,9 +17,10 @@ class Element {
 const elements = new Map();
 let timers = 0;
 class Socket {
-    constructor() { this.listeners = {}; }
+    static OPEN = 1;
+    constructor() { this.listeners = {}; this.readyState = 1; }
     addEventListener(name, fn) { this.listeners[name] = fn; }
-    close() {}
+    close() { this.readyState = 3; }
 }
 const context = vm.createContext({
     document: {
@@ -72,11 +75,30 @@ run(`socket.listeners.message({data: JSON.stringify({error: "test",
     recognition_events: [{track_id: 1, status: "unknown"}]})})`);
 assert.equal(body.children[0].children[5].textContent, "Непознато");
 assert.equal(timers, 1); // Only the pre-existing frame-response scheduling.
+run(`socket.listeners.message({data: JSON.stringify({
+    recognition_events: [{track_id: 7, status: "sent",
+        time: "2026-11-26T12:00:02Z"}]})})`);
+assert.equal(run("pendingTracks.size"), 1);
+assert.equal(timers, 2); // Frame scheduling for the sent event.
 run("stopTracking()");
-assert.equal(body.children[0].children[5].textContent, "Непознато");
+assert.equal(body.children.length, 2);
+assert.equal(body.children[0].children[5].textContent, "Изпратено");
+assert.equal(body.children[1].children[5].textContent, "Непознато");
+assert.equal(run("socket !== null"), true, "socket kept for late results");
+assert.equal(run("pendingTracks.size"), 1);
+assert.equal(run("resultIdleTimer"), null, "no idle close while pending");
+run(`socket.listeners.message({data: JSON.stringify({
+    recognition_events: [{track_id: 7, status: "matched", sku: "LATE",
+        similarity: .5, time: "2026-11-26T12:00:02Z"}]})})`);
+assert.equal(run("pendingTracks.size"), 0);
+assert.notEqual(run("resultIdleTimer"), null, "idle close after last result");
+assert.equal(body.children[0].children[1].textContent, "LATE");
+assert.equal(body.children[0].children[5].textContent, "Разпознато");
+run("finishResultWait()");
+assert.equal(run("socket"), null);
 run("cameraRunning = true; connectTracking()");
 run(`oldSocket.listeners.message({data: JSON.stringify({
     recognition_events: [{track_id: 1, status: "matched", sku: "stale"}]})})`);
 assert.equal(body.children[0].children[0].colSpan, 7);
-assert.equal(timers, 1);
-console.log("Camera UI: metadata columns, bounds, safe text, correlation, reset, stale socket and pacing passed");
+assert.equal(timers, 4);
+console.log("Camera UI: metadata columns, bounds, safe text, correlation, late results, reset, stale socket and pacing passed");

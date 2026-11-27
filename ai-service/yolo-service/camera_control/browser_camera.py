@@ -19,12 +19,15 @@ logger = logging.getLogger(__name__)
 class BrowserCameraSession:
     """Track browser camera objects and recognize finished tracks."""
 
-    def __init__(self) -> None:
+    def __init__(self, event_sink=None) -> None:
         self.model = YOLO("models/yolo11s.pt")
         self.crop_saver = BestCropSaver()
         self.recognition_worker = ThreadPoolExecutor(max_workers=1)
         self._recognition_events: deque[dict] = deque(maxlen=100)
         self._recognition_events_lock = Lock()
+        # When a sink is supplied, events are pushed as soon as they exist
+        # instead of waiting for the next frame response.
+        self._event_sink = event_sink
 
         self.pending_crops: dict[int, bytes] = {}
         self.submitted_tracks: set[int] = set()
@@ -125,13 +128,23 @@ class BrowserCameraSession:
         }
 
     def _record_recognition(self, track_id: int, status: str, **details) -> None:
+        event = {
+            "track_id": track_id,
+            "status": status,
+            "time": datetime.now(timezone.utc).isoformat(),
+            **details,
+        }
+        if self._event_sink is not None:
+            try:
+                self._event_sink(event)
+                return
+            except Exception:
+                logger.exception(
+                    "Cannot deliver recognition event for track %s",
+                    track_id,
+                )
         with self._recognition_events_lock:
-            self._recognition_events.append({
-                "track_id": track_id,
-                "status": status,
-                "time": datetime.now(timezone.utc).isoformat(),
-                **details,
-            })
+            self._recognition_events.append(event)
 
     def _drain_recognition_events(self) -> list[dict]:
         with self._recognition_events_lock:

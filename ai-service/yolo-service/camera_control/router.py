@@ -104,47 +104,71 @@ async def camera_stream():
 @router.websocket("/camera/ws")
 @router.websocket("/api/yolo/camera/ws")
 async def camera_websocket(websocket: WebSocket):
-    """Receive browser frames and return YOLO tracking results."""
+    """Receive browser frames, return tracking results and push recognitions."""
     await websocket.accept()
 
+    loop = asyncio.get_running_loop()
+    outbox: asyncio.Queue = asyncio.Queue()
     session = None
+    sender_task = None
+    receiver_task = None
+
+    def emit(event: dict) -> None:
+        """Called from the recognition worker thread."""
+        try:
+            loop.call_soon_threadsafe(
+                outbox.put_nowait,
+                {"recognition_events": [event]},
+            )
+        except RuntimeError:
+            pass  # Event loop already closed; the client is gone.
 
     try:
-        session = await run_in_threadpool(BrowserCameraSession)
+        session = await run_in_threadpool(BrowserCameraSession, emit)
 
-        while True:
-            image_bytes = await websocket.receive_bytes()
+        async def sender() -> None:
+            while True:
+                await websocket.send_json(await outbox.get())
 
-            # print(
-            #     f"[WEBSOCKET] Received frame: {len(image_bytes)} bytes",
-            #     flush=True,
-            # )
+        async def receiver() -> None:
+            while True:
+                image_bytes = await websocket.receive_bytes()
 
-            if len(image_bytes) > 2 * 1024 * 1024:
-                await websocket.close(
-                    code=1009,
-                    reason="Frame too large",
-                )
-                return
+                if len(image_bytes) > 2 * 1024 * 1024:
+                    await websocket.close(
+                        code=1009,
+                        reason="Frame too large",
+                    )
+                    return
 
-            try:
-                result = await run_in_threadpool(
-                    session.process_frame,
-                    image_bytes,
-                )
-            except ValueError as error:
-                await websocket.send_json(
-                    {
-                        "error": str(error),
-                    }
-                )
-                continue
+                try:
+                    result = await run_in_threadpool(
+                        session.process_frame,
+                        image_bytes,
+                    )
+                except ValueError as error:
+                    await outbox.put({"error": str(error)})
+                    continue
 
-            await websocket.send_json(result)
+                await outbox.put(result)
+
+        sender_task = asyncio.create_task(sender())
+        receiver_task = asyncio.create_task(receiver())
+        await asyncio.wait(
+            {sender_task, receiver_task},
+            return_when=asyncio.FIRST_COMPLETED,
+        )
 
     except WebSocketDisconnect:
         pass
 
     finally:
+        tasks = [
+            task for task in (sender_task, receiver_task) if task is not None
+        ]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
         if session is not None:
             await run_in_threadpool(session.close)

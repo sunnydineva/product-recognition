@@ -32,6 +32,18 @@ class BrowserCameraTests(unittest.TestCase):
         with patch.object(self.module, "ThreadPoolExecutor"):
             self.session = self.module.BrowserCameraSession()
 
+    def test_event_sink_receives_events_instead_of_queue(self):
+        events = []
+        with patch.object(self.module, "ThreadPoolExecutor"):
+            session = self.module.BrowserCameraSession(events.append)
+        session.pending_crops[5] = b"jpeg"
+        session._submit_recognition(5)
+        self.assertEqual(
+            [(event["track_id"], event["status"]) for event in events],
+            [(5, "sent")],
+        )
+        self.assertEqual(session._drain_recognition_events(), [])
+
     def test_sent_then_matched_once_and_drained(self):
         session = self.session
         session.pending_crops[7] = b"jpeg"

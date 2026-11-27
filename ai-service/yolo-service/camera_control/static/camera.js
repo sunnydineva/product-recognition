@@ -14,9 +14,16 @@ let stream = null;
 let socket = null;
 let cameraRunning = false;
 let frameTimer = null;
+let resultIdleTimer = null;
+let resultDeadlineTimer = null;
+let waitingForResults = false;
+
+const RESULT_IDLE_MS = 3000;
+const RESULT_DEADLINE_MS = 120000;
 
 // Updates arrive with existing frame responses; never send frames from here.
 const recognitionRows = new Map();
+const pendingTracks = new Set();
 const recognitionBody = document.getElementById("recognitionResults");
 const recognitionLabels = {
     sent: "Изпратено",
@@ -25,12 +32,50 @@ const recognitionLabels = {
     error: "Грешка",
 };
 
+const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+
+function clearElement(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+}
+
+function closeSocket() {
+    clearTimeout(resultIdleTimer);
+    clearTimeout(resultDeadlineTimer);
+    resultIdleTimer = resultDeadlineTimer = null;
+    waitingForResults = false;
+    pendingTracks.clear();
+    if (socket) {
+        socket.close();
+        socket = null;
+    }
+}
+
+function finishResultWait() {
+    const wasWaiting = waitingForResults;
+    closeSocket();
+    if (wasWaiting && !cameraRunning) {
+        statusText.textContent = "Камерата е спряна.";
+    }
+}
+
+function armResultWait() {
+    if (!waitingForResults) return;
+    clearTimeout(resultIdleTimer);
+    resultIdleTimer = null;
+    // Wait for submitted tracks; close shortly after the last terminal event.
+    if (pendingTracks.size === 0) {
+        resultIdleTimer = setTimeout(finishResultWait, RESULT_IDLE_MS);
+    }
+}
+
 function renderRecognitionEvents(events, reset = false) {
     let changed = reset;
     for (const event of Array.isArray(events) ? events : []) {
         if (!event || !Number.isInteger(event.track_id) ||
-            !Object.hasOwn(recognitionLabels, event.status)) continue;
+            !hasOwn(recognitionLabels, event.status)) continue;
         changed = true;
+        if (event.status === "sent") pendingTracks.add(event.track_id);
+        else pendingTracks.delete(event.track_id);
         recognitionRows.delete(event.track_id);
         recognitionRows.set(event.track_id, event);
         if (recognitionRows.size > 50) {
@@ -38,7 +83,7 @@ function renderRecognitionEvents(events, reset = false) {
         }
     }
     if (!changed) return;
-    recognitionBody.replaceChildren();
+    clearElement(recognitionBody);
     if (recognitionRows.size === 0) {
         const row = document.createElement("tr");
         const cell = document.createElement("td");
@@ -78,6 +123,7 @@ function renderRecognitionEvents(events, reset = false) {
 // ---------- Tracking ----------
 
 function connectTracking() {
+    closeSocket();
     recognitionRows.clear();
     renderRecognitionEvents([], true);
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -96,27 +142,37 @@ function connectTracking() {
     });
 
     currentSocket.addEventListener("message", event => {
-        if (!cameraRunning || socket !== currentSocket) return;
+        if (socket !== currentSocket) return;
 
         try {
             const result = JSON.parse(event.data);
+            const events = result.recognition_events;
 
             console.log("YOLO result:", result);
-            renderRecognitionEvents(result.recognition_events);
+
+            if (Array.isArray(events) && events.length) {
+                renderRecognitionEvents(events);
+                armResultWait();
+            }
+
+            // Late results still arrive after the camera stops; keep them.
+            if (!cameraRunning) return;
 
             if (result.error) {
                 statusText.textContent = `YOLO error: ${result.error}`;
-            } else {
-                const count = result.detections?.length ?? 0;
+            } else if (Array.isArray(result.detections)) {
+                const count = result.detections.length;
 
                 statusText.textContent =
                     `YOLO обработва кадри. Открити обекти: ${count}`;
 
                 drawDetections(result);
             }
+            // Event-only messages have no detections; keep the frame loop.
         } catch (error) {
             console.error("Tracking response error:", error);
             statusText.textContent = `Грешка при обработка: ${error.message}`;
+            return;
         }
 
         frameTimer = setTimeout(() => {
@@ -230,14 +286,21 @@ function stopTracking() {
         frameTimer = null;
     }
 
-    if (socket) {
-        socket.close();
-        socket = null;
-    }
-
     overlayContext.clearRect(
         0, 0, overlay.width, overlay.height
     );
+
+    // Keep the socket briefly: DINOv2 may still finish tracks that were
+    // submitted just before the camera stopped.
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        waitingForResults = true;
+        resultDeadlineTimer = setTimeout(
+            finishResultWait, RESULT_DEADLINE_MS
+        );
+        armResultWait();
+    } else {
+        closeSocket();
+    }
 }
 
 // ---------- Camera ----------
@@ -283,7 +346,9 @@ function stopCamera() {
     startCameraButton.disabled = false;
     stopCameraButton.disabled = true;
 
-    statusText.textContent = "Камерата е спряна.";
+    statusText.textContent = waitingForResults
+        ? "Камерата е спряна. Изчакване на последни резултати…"
+        : "Камерата е спряна.";
 }
 
 // ---------- Actions ----------
@@ -313,4 +378,7 @@ function handleStopCamera() {
 startCameraButton.addEventListener("click", handleStartCamera);
 stopCameraButton.addEventListener("click", handleStopCamera);
 
-window.addEventListener("pagehide", stopCamera);
+window.addEventListener("pagehide", () => {
+    stopCamera();
+    closeSocket();
+});
