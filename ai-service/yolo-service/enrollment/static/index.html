@@ -12,9 +12,25 @@
         a:focus-visible { outline: 3px solid #e1a518; outline-offset: 4px; }
         nav p { color: #43566d; line-height: 1.6; }
         .note { line-height: 1.6; color: #43566d; }
+        .app-nav { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 12px; align-items: baseline; font-size: .9rem; line-height: 1.5; }
+        .app-nav a { display: inline-block; padding: 6px 0; color: #155b9d; background: transparent; border: 0; border-radius: 0; text-decoration: underline; }
+        .app-nav summary { cursor: pointer; padding: 6px 0; }
+        .app-nav details a { margin-right: 12px; }
+        .app-nav [aria-current="page"] { font-weight: bold; }
     </style>
 </head>
 <body>
+    <nav class="app-nav" aria-label="Навигация">
+        <a href="/" aria-current="page">Начало</a>
+        <a href="/camera">Камера</a>
+        <a href="/enroll">Добавяне на продукт</a>
+        <a href="/api/inventory/ui/">Наличности</a>
+        <details><summary>API документация</summary>
+            <a href="/yolo/docs">YOLO API</a>
+            <a href="/recognize/docs">DINOv2 API</a>
+            <a href="/api/inventory/swagger-ui/index.html">Inventory API</a>
+        </details>
+    </nav>
     <h1>Разпознаване и наличности</h1>
     <p>Изберете какво искате да направите.</p>
     <nav aria-label="Основни екрани">

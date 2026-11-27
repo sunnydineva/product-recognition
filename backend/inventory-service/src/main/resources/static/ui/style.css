@@ -4,7 +4,11 @@ header, section, aside { background: white; padding: 20px; margin-bottom: 18px; 
 aside { border-left: 5px solid #b27800; background: #fff8e6; line-height: 1.6; }
 h1, h2 { margin-top: 0; }
 a { color: #155b9d; }
-nav { line-height: 2; }
+.app-nav { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 12px; align-items: baseline; font-size: .9rem; line-height: 1.5; }
+.app-nav a { display: inline-block; padding: 6px 0; color: #155b9d; text-decoration: underline; }
+.app-nav summary { cursor: pointer; padding: 6px 0; }
+.app-nav details a { margin-right: 12px; }
+.app-nav [aria-current="page"] { font-weight: bold; }
 button, input, select { font: inherit; padding: 9px 12px; border: 1px solid #8998aa; border-radius: 5px; }
 button { cursor: pointer; background: #155b9d; color: white; }
 button:disabled { cursor: not-allowed; opacity: .5; }

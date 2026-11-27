@@ -4,16 +4,22 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Контрол на наличностите</title>
-    <link rel="stylesheet" href="/api/inventory/ui/style.css">
+    <link rel="stylesheet" href="/api/inventory/ui/style.css?v=2">
 </head>
 <body>
 <header>
-    <h1>Контрол на наличностите</h1>
-    <nav aria-label="Навигация">
-        <a href="/">Начало</a> ·
-        <a href="/camera">Камера</a> · <a href="/enroll">Добавяне чрез камера</a> ·
-        <a href="/api/inventory/swagger-ui.html">API документация</a>
+    <nav class="app-nav" aria-label="Навигация">
+        <a href="/">Начало</a>
+        <a href="/camera">Камера</a>
+        <a href="/enroll">Добавяне на продукт</a>
+        <a href="/api/inventory/ui/" aria-current="page">Наличности</a>
+        <details><summary>API документация</summary>
+            <a href="/yolo/docs">YOLO API</a>
+            <a href="/recognize/docs">DINOv2 API</a>
+            <a href="/api/inventory/swagger-ui/index.html">Inventory API</a>
+        </details>
     </nav>
+    <h1>Контрол на наличностите</h1>
 </header>
 <aside>
     <strong>Разпознаване ≠ складово движение.</strong>
