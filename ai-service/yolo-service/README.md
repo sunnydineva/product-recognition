@@ -39,7 +39,7 @@ event time.
 A new browser session clears the table; stopping retains it. Recognition calls,
 stock publishing behavior and frame pacing are unchanged.
 
-Existing WebSocket frame responses add `recognition_events`: a list of
+WebSocket messages carry `recognition_events`: a list of
 `{track_id, status, time}` updates, with `sku`, `similarity`, and optional
 `name`/`note` on `matched`. Statuses are `sent`, `matched`, `unknown` and `error`;
 missing or malformed recognition results are errors, not unknown products. Time
@@ -48,10 +48,13 @@ is UTC ISO 8601, displayed in browser-local time. SKU summaries are capped at
 The thread-safe transport queue holds 100 updates and drops the oldest on overflow.
 This is a best-effort live display, not a durable recognition history.
 
-Updates are drained only on the next successfully processed frame. A fast result
-can arrive alongside its `sent` update. Stop/disconnect cannot deliver pending
-final results (including crops submitted during session cleanup); `sent` does
-not imply completion. No additional recognition calls or polling are performed.
+Events are pushed as soon as the recognition worker records them, independent of
+frame responses, so a result is not delayed until the next frame. After the
+camera stops, the browser keeps the socket open while tracks submitted with
+`sent` are still pending (short idle grace after the last result, 120 s maximum),
+so late `matched`/`unknown`/`error` rows can still appear. Closing the page or
+losing the connection still loses pending results; `sent` does not imply
+completion. No additional recognition calls or polling are performed.
 
 The YOLO service detects and tracks objects in images and videos using YOLO11s and ByteTrack.
 
@@ -103,6 +106,20 @@ with zero. It is sent as `ProductCreationRequested.initialQuantity`, not stored
 as AI stock. Inventory uses it only when creating a new SKU. Re-enrolling an
 existing SKU never changes its stock; use the inventory manual correction UI.
 Image/embedding counts are unrelated to quantity. No schema migration is needed.
+
+Mobile enrollment uses three separate steps: capture (no SKU required), product
+details, and image selection/approval. A recording stays in browser memory until
+preview upload; reload discards it. Recording stops manually or after 12 seconds,
+releases camera tracks, and rejects empty/over-25-MiB clips. Optional name/note are
+collapsed. Back navigation preserves clip and fields. Changing SKU requires a new
+preview session; other metadata is sent on approval. Failed uploads keep the clip
+for retry. Existing preview sessions expire via server TTL (no DELETE route).
+Successful approval disables repeat submission and offers the next product.
+Approval confirms AI persistence, not Kafka delivery or inventory application.
+An interrupted approval can still have reached the server; check the product
+before retrying. Hardware/mobile browser recording remains a manual check.
+
+Offline UI regression test: `node tests/test_enroll_ui.cjs` from `ai-service/`.
 
 ### API Endpoints
 
