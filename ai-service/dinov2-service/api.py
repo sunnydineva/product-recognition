@@ -65,8 +65,12 @@ def legacy_oauth_redirect():
 
 @app.get("/health", include_in_schema=False)
 @app.get("/recognize/health", include_in_schema=False)
-@app.get("/api/recognition/health", tags=["Health"], summary="Проверка дали DINOv2 API работи",
-         description="Връща status=ok. Не проверява базата, Kafka или зареждането на модела.")
+@app.get(
+    "/api/recognition/health",
+    tags=["Health"],
+    summary="Проверка дали DINOv2 API работи",
+    description="Връща status=ok. Не проверява базата, Kafka или зареждането на модела.",
+)
 def health():
     return {"status": "ok"}
 
@@ -75,9 +79,12 @@ class RecognitionSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     minSimilarity: float = Field(
-        strict=True, ge=0, le=1, allow_inf_nan=False,
+        strict=True,
+        ge=0,
+        le=1,
+        allow_inf_nan=False,
         description="Global cosine similarity ratio (0–1), not a probability. "
-                    "Persisted default is 0.30; equality is accepted.",
+        "Persisted default is 0.30; equality is accepted.",
     )
 
 
@@ -85,49 +92,68 @@ class RecognitionSettings(BaseModel):
 async def settings_validation_error(request, error):
     if request.url.path == "/api/recognition/settings":
         # Do not echo raw input: JSON cannot serialize rejected NaN/Infinity.
-        return JSONResponse(status_code=422, content={
-            "detail": [
-                {key: item[key] for key in ("type", "loc", "msg")}
-                for item in error.errors()
-            ]
-        })
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": [
+                    {key: item[key] for key in ("type", "loc", "msg")}
+                    for item in error.errors()
+                ]
+            },
+        )
     return await request_validation_exception_handler(request, error)
 
 
-@app.get("/api/recognition/settings", response_model=RecognitionSettings,
-         tags=["Recognition settings"], summary="Прочит на глобалния праг за разпознаване",
-         description="Връща minSimilarity от AI базата за всички продукти. "
-                     "Стойността е cosine similarity в диапазона 0–1, не вероятност. "
-                     "Първоначалната стойност е 0.30. При недостъпни настройки връща 503.")
+@app.get(
+    "/api/recognition/settings",
+    response_model=RecognitionSettings,
+    tags=["Recognition settings"],
+    summary="Прочит на глобалния праг за разпознаване",
+    description="Връща minSimilarity от AI базата за всички продукти. "
+    "Стойността е cosine similarity в диапазона 0–1, не вероятност. "
+    "Първоначалната стойност е 0.30. При недостъпни настройки връща 503.",
+)
 def get_recognition_settings():
     try:
         return {"minSimilarity": get_min_similarity()}
     except SettingsUnavailableError as error:
-        raise HTTPException(status_code=503, detail="Recognition settings unavailable") from error
+        raise HTTPException(
+            status_code=503, detail="Recognition settings unavailable"
+        ) from error
 
 
-@app.patch("/api/recognition/settings", response_model=RecognitionSettings,
-           tags=["Recognition settings"], summary="Промяна на глобалния праг за разпознаване",
-           description='Приема JSON {"minSimilarity": 0.20} и записва стойността в AI базата. '
-                       "Важи за всички продукти при последващо разпознаване, не за enrollment. "
-                       "Полето е задължително, числово и между 0 и 1; невалиден вход връща 422. "
-                       "Успех означава завършен запис; грешка при съхранение връща 503. "
-                       "По-нисък праг допуска повече грешни съвпадения.")
+@app.patch(
+    "/api/recognition/settings",
+    response_model=RecognitionSettings,
+    tags=["Recognition settings"],
+    summary="Промяна на глобалния праг за разпознаване",
+    description='Приема JSON {"minSimilarity": 0.20} и записва стойността в AI базата. '
+    "Важи за всички продукти при последващо разпознаване, не за enrollment. "
+    "Полето е задължително, числово и между 0 и 1; невалиден вход връща 422. "
+    "Успех означава завършен запис; грешка при съхранение връща 503. "
+    "По-нисък праг допуска повече грешни съвпадения.",
+)
 def patch_recognition_settings(settings: RecognitionSettings):
     """Require minSimilarity; empty/null patches are rejected without mutation."""
     try:
         return {"minSimilarity": set_min_similarity(settings.minSimilarity)}
     except SettingsUnavailableError as error:
-        raise HTTPException(status_code=503, detail="Recognition settings unavailable") from error
+        raise HTTPException(
+            status_code=503, detail="Recognition settings unavailable"
+        ) from error
 
 
 # Generate an embedding from the uploaded image
 @app.post("/encode", include_in_schema=False)
-@app.post("/api/recognition/encode", tags=["Recognition"], summary="Изчисляване на embedding от изображение",
-          description="Приема изображение като multipart поле file и връща нормализиран "
-                      "384-мерен embedding и embedding_dimension. Не търси продукт, "
-                      "не записва в каталога и не изпраща складово събитие. "
-                      "Използва се от enrollment за подготовка на референтни embeddings.")
+@app.post(
+    "/api/recognition/encode",
+    tags=["Recognition"],
+    summary="Изчисляване на embedding от изображение",
+    description="Приема изображение като multipart поле file и връща нормализиран "
+    "384-мерен embedding и embedding_dimension. Не търси продукт, "
+    "не записва в каталога и не изпраща складово събитие. "
+    "Използва се от enrollment за подготовка на референтни embeddings.",
+)
 def encode_image(file: UploadFile = File(...)):
     try:
         image_bytes = file.file.read()
@@ -146,20 +172,26 @@ def encode_image(file: UploadFile = File(...)):
 
 # Recognize a product using its image
 @app.post("/recognize", include_in_schema=False)
-@app.post("/api/recognition/recognize", tags=["Recognition"], summary="Разпознаване на вече записан продукт",
-          description="Приема изображение като multipart поле file и търси най-близкия продукт "
-                      "в PostgreSQL embeddings. При similarity ≥ глобалния праг връща matched "
-                      "и matches с добавени name/note, когато са налични; иначе unknown и празен "
-                      "списък. При недостъпни настройки връща 503. "
-                      "Важно: при прието съвпадение опитва да изпрати Kafka DECREASE за 1 брой; "
-                      "не е само read-only проверка. matched не гарантира доставка на събитието "
-                      "или промяна в inventory. product_id в резултата е локален AI идентификатор.")
+@app.post(
+    "/api/recognition/recognize",
+    tags=["Recognition"],
+    summary="Разпознаване на вече записан продукт",
+    description="Приема изображение като multipart поле file и търси най-близкия продукт "
+    "в PostgreSQL embeddings. При similarity ≥ глобалния праг връща matched "
+    "и matches с добавени name/note, когато са налични; иначе unknown и празен "
+    "списък. При недостъпни настройки връща 503. "
+    "Важно: при прието съвпадение опитва да изпрати Kafka DECREASE за 1 брой; "
+    "не е само read-only проверка. matched не гарантира доставка на събитието "
+    "или промяна в inventory. product_id в резултата е локален AI идентификатор.",
+)
 def recognize(file: UploadFile = File(...)):
     # Fail closed before encoding, matching or publishing if configuration is unavailable.
     try:
         min_similarity = get_min_similarity()
     except SettingsUnavailableError as error:
-        raise HTTPException(status_code=503, detail="Recognition settings unavailable") from error
+        raise HTTPException(
+            status_code=503, detail="Recognition settings unavailable"
+        ) from error
 
     try:
         image_bytes = file.file.read()
@@ -172,7 +204,8 @@ def recognize(file: UploadFile = File(...)):
             limit=1,
         )
         matches = [
-            match for match in matches
+            match
+            for match in matches
             if is_finite_number(match.get("similarity"))
             and match["similarity"] >= min_similarity
         ]
@@ -186,6 +219,7 @@ def recognize(file: UploadFile = File(...)):
                     quantity=1,
                     operation="DECREASE",
                     note="recognized via dinov2",
+                    sku=match["sku"],
                 )
                 producer.flush(timeout=5.0)
             except Exception as exc:
@@ -216,11 +250,15 @@ def recognize(file: UploadFile = File(...)):
 
 # Get a list of product SKUs
 @app.get("/catalog/skus", include_in_schema=False)
-@app.get("/api/recognition/catalog/skus", deprecated=True, tags=["Legacy catalog"],
-         summary="Списък на SKU от стария файлов каталог",
-         description="Deprecated: изброява директориите в локалния catalog и връща count и skus. "
-                     "Не чете PostgreSQL продуктовия каталог и не връща складови наличности. "
-                     "Запазен е за съвместимост; текущият enrollment използва AI базата.")
+@app.get(
+    "/api/recognition/catalog/skus",
+    deprecated=True,
+    tags=["Legacy catalog"],
+    summary="Списък на SKU от стария файлов каталог",
+    description="Deprecated: изброява директориите в локалния catalog и връща count и skus. "
+    "Не чете PostgreSQL продуктовия каталог и не връща складови наличности. "
+    "Запазен е за съвместимост; текущият enrollment използва AI базата.",
+)
 def get_catalog_skus():
     skus = sorted(sku_dir.name for sku_dir in CATALOG_DIR.iterdir() if sku_dir.is_dir())
 
@@ -229,11 +267,15 @@ def get_catalog_skus():
 
 # Add a reference image to a product SKU
 @app.post("/catalog/{sku}/images", include_in_schema=False)
-@app.post("/api/recognition/catalog/{sku}/images", deprecated=True, tags=["Legacy catalog"],
-          summary="Нереализиран стар endpoint за референтно изображение",
-          description="Deprecated placeholder: приема SKU и multipart file, но връща status=todo. "
-                      "Не записва изображение, embedding или индекс. За реален enrollment "
-                      "използвай YOLO products/preview и products/approve.")
+@app.post(
+    "/api/recognition/catalog/{sku}/images",
+    deprecated=True,
+    tags=["Legacy catalog"],
+    summary="Нереализиран стар endpoint за референтно изображение",
+    description="Deprecated placeholder: приема SKU и multipart file, но връща status=todo. "
+    "Не записва изображение, embedding или индекс. За реален enrollment "
+    "използвай YOLO products/preview и products/approve.",
+)
 def add_catalog_image(sku: str, file: UploadFile = File(...)):
     # TODO: Save the image and update the FAISS index
     return {"status": "todo", "sku": sku}

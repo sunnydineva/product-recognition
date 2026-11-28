@@ -117,6 +117,7 @@ class DatabaseStartupTest {
                 verifyDocumentation(context);
                 verifyRapidDrop(context);
                 verifyHttpSettings(context);
+                verifyStockEventTransactions(context);
                 KafkaListenerEndpointRegistry registry = context.getBean(KafkaListenerEndpointRegistry.class);
                 assertFalse(registry.getListenerContainers().isEmpty());
                 registry.getListenerContainers().forEach(listener -> assertFalse(listener.isRunning()));
@@ -125,6 +126,47 @@ class DatabaseStartupTest {
             // Unique test-owned container only; -v also removes anonymous volumes.
             docker("rm", "--force", "--volumes", container);
         }
+    }
+
+    private void verifyStockEventTransactions(ConfigurableApplicationContext context) throws Exception {
+        var products = context.getBean(org.sunnydineva.inventory.product.ProductService.class);
+        var events = context.getBean(org.sunnydineva.inventory.events.StockAdjustmentEventService.class);
+        var stocks = context.getBean(org.sunnydineva.inventory.stock.StockRepository.class);
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(context.getBean(DataSource.class));
+        var product = products.create(new org.sunnydineva.inventory.dto.ProductCreateRequest(
+                "Event test", "event-sku", null, 10L, true));
+        var retry = StockAdjustmentEventTest.event("rollback-event", "event-sku", 11);
+        org.junit.jupiter.api.Assertions.assertThrows(
+                org.sunnydineva.inventory.common.exception.BadRequestException.class,
+                () -> events.apply(retry));
+        assertEquals(0L, jdbc.queryForObject(
+                "SELECT count(*) FROM stock_event_receipts WHERE event_id = 'rollback-event'", Long.class));
+        assertEquals(10L, stocks.findByProductId(product.id()).orElseThrow().getQuantity());
+        assertEquals(0L, jdbc.queryForObject(
+                "SELECT count(*) FROM stock_movements WHERE product_id = ?", Long.class, product.id()));
+        products.adjustStock(product.id(), new org.sunnydineva.inventory.dto.StockAdjustmentRequest(
+                org.sunnydineva.inventory.enums.StockOperation.INCREASE, 2, "test", null));
+        events.apply(retry);
+        events.apply(retry);
+        assertEquals(1L, stocks.findByProductId(product.id()).orElseThrow().getQuantity());
+
+        // Concurrent redeliveries must wait for the winning receipt transaction.
+        var concurrent = StockAdjustmentEventTest.event("concurrent-event", "event-sku", 1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var tasks = new java.util.ArrayList<java.util.concurrent.Callable<Void>>();
+            for (int i = 0; i < 8; i++) {
+                tasks.add(() -> { events.apply(concurrent); return null; });
+            }
+            for (var future : executor.invokeAll(tasks)) future.get(30, TimeUnit.SECONDS);
+        }
+        assertEquals(0L, stocks.findByProductId(product.id()).orElseThrow().getQuantity());
+        assertEquals(3L, jdbc.queryForObject(
+                "SELECT count(*) FROM stock_movements WHERE product_id = ?", Long.class, product.id()));
+        assertEquals(2L, jdbc.queryForObject("SELECT count(*) FROM stock_event_receipts", Long.class));
+        var conflict = StockAdjustmentEventTest.event("concurrent-event", "event-sku", 2);
+        org.junit.jupiter.api.Assertions.assertThrows(
+                org.sunnydineva.inventory.common.exception.ConflictException.class, () -> events.apply(conflict));
+        assertEquals(0L, stocks.findByProductId(product.id()).orElseThrow().getQuantity());
     }
 
     @org.springframework.context.annotation.Configuration
@@ -160,7 +202,7 @@ class DatabaseStartupTest {
         // Creation coverage is real, but a full window must pass before signaling.
         clock.now = clock.now.plusSeconds(86400);
         products.adjustStock(id, new org.sunnydineva.inventory.dto.StockAdjustmentRequest(
-                org.sunnydineva.inventory.enums.StockOperation.DECREASE, 90L, "test", null));
+                org.sunnydineva.inventory.enums.StockOperation.DECREASE, 90, "test", null));
         var rows = alerts.findByProductId(id);
         assertEquals(2, rows.size());
         var rapid = rows.stream().filter(a -> a.getType() ==
@@ -179,7 +221,7 @@ class DatabaseStartupTest {
             }
             tasks.add(() -> {
                 products.adjustStock(id, new org.sunnydineva.inventory.dto.StockAdjustmentRequest(
-                        org.sunnydineva.inventory.enums.StockOperation.INCREASE, 1L, "test", null));
+                        org.sunnydineva.inventory.enums.StockOperation.INCREASE, 1, "test", null));
                 return null;
             });
             for (var future : executor.invokeAll(tasks)) future.get(30, TimeUnit.SECONDS);
@@ -234,7 +276,7 @@ class DatabaseStartupTest {
                 "Policy test", "policy-test", null, 100L, true));
         clock.now = clock.now.plusSeconds(86400);
         products.adjustStock(policyProduct.id(), new org.sunnydineva.inventory.dto.StockAdjustmentRequest(
-                org.sunnydineva.inventory.enums.StockOperation.DECREASE, 50L, "test", null));
+                org.sunnydineva.inventory.enums.StockOperation.DECREASE, 50, "test", null));
         assertEquals(1L, openRapidCount(alerts, policyProduct.id()));
         settings.update(new org.sunnydineva.inventory.dto.GlobalSettingsRequest(10L, true, null,
                 new org.sunnydineva.inventory.dto.RapidDropPolicy(null, 60, null, null)));

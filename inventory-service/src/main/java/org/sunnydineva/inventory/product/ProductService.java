@@ -7,6 +7,7 @@ import org.sunnydineva.inventory.common.exception.NotFoundException;
 import org.sunnydineva.inventory.dto.ProductCreateRequest;
 import org.sunnydineva.inventory.dto.ProductResponse;
 import org.sunnydineva.inventory.dto.ProductUpdateRequest;
+import org.sunnydineva.inventory.dto.StockAdjustmentRequest;
 import org.sunnydineva.inventory.dto.StockMovementResponse;
 import org.sunnydineva.inventory.dto.StockPolicyRequest;
 import org.sunnydineva.inventory.dto.StockPolicyResponse;
@@ -96,7 +97,7 @@ public class ProductService {
      */
     @Transactional
     public boolean createFromAiEvent(String name, String barcode, String note, int initialQuantity) {
-        String sku = firstNonBlank(barcode, name);
+        String sku = firstNonBlank(barcode, name);//todo Сигурни ли сме, че productId=21 в DINOv2 е същият продукт като productId=21 в Inventory?
 
         if (sku == null) {
             return false;
@@ -178,8 +179,25 @@ public class ProductService {
     }
 
     @Transactional
+    public StockMovementResponse adjustStockBySku(
+            String sku,
+            StockAdjustmentRequest request
+    ) {
+        Product product = productRepository.findBySku(sku)
+                .orElseThrow(() ->
+                        new NotFoundException("Product not found by SKU: " + sku));
+
+        return adjustStock(product.getId(), request);
+    }
+
+    @Transactional
     public org.sunnydineva.inventory.dto.StockMovementResponse adjustStock(Long productId,
                                                                            org.sunnydineva.inventory.dto.StockAdjustmentRequest request) {
+        if (request == null || request.operation() == null
+                || request.quantity() == null || request.quantity() <= 0) {
+            throw new org.sunnydineva.inventory.common.exception.BadRequestException(
+                    "Stock operation and positive quantity are required");
+        }
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new NotFoundException("Product not found: " + productId));
         Stock stock = stockRepository.findByProductIdForUpdate(productId).orElse(null);
@@ -193,8 +211,8 @@ public class ProductService {
             stock = stockRepository.save(stock);
         }
         long delta = request.operation() == org.sunnydineva.inventory.enums.StockOperation.INCREASE
-                ? request.quantity()
-                : -request.quantity();
+                ? request.quantity().longValue()
+                : -request.quantity().longValue();
         long newQuantity;
         try {
             newQuantity = Math.addExact(stock.getQuantity(), delta);

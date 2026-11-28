@@ -153,7 +153,8 @@ class ProductCreationEventTest {
     @Test
     void consumerDelegatesAndPropagatesPersistenceFailures() {
         ProductService mockService = mock(ProductService.class);
-        EventConsumer consumer = new EventConsumer(mockService);
+        EventConsumer consumer = new EventConsumer(mockService,
+                mock(org.sunnydineva.inventory.events.StockAdjustmentEventService.class));
         ProductCreationRequested event = new ProductCreationRequested(
                 "event-1", "Name", "SKU-1", 0, 123L, "note");
 

@@ -14,9 +14,11 @@ public class EventConsumer {
     private static final Logger log = LoggerFactory.getLogger(EventConsumer.class);
 
     private final ProductService productService;
+    private final StockAdjustmentEventService stockEvents;
 
-    public EventConsumer(ProductService productService) {
+    public EventConsumer(ProductService productService, StockAdjustmentEventService stockEvents) {
         this.productService = productService;
+        this.stockEvents = stockEvents;
     }
 
     @KafkaListener(topics = "ai.product.creation-requested", groupId = "inventory-service")
@@ -39,8 +41,10 @@ public class EventConsumer {
 
     @KafkaListener(topics = "ai.product.stock-adjustment-requested", groupId = "inventory-service")
     public void onStockAdjustment(StockAdjustmentRequested event) {
-        log.info("Received StockAdjustmentRequested: eventId={}, productId={}, quantity={}, operation={}, timestamp={}, note={}",
-                event.getEventId(), event.getProductId(), event.getQuantity(),
+        log.info("Received StockAdjustmentRequested: eventId={}, productId={}, sku={}, quantity={}, operation={}, timestamp={}, note={}",
+                event.getEventId(), event.getProductId(), event.getSku(), event.getQuantity(),
                 event.getOperation(), event.getTimestamp(), event.getNote());
+
+        stockEvents.apply(event);
     }
 }

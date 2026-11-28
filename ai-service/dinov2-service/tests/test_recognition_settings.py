@@ -121,7 +121,8 @@ class RecognitionHttpTests(unittest.TestCase):
                 })
                 if accepted:
                     self.api.get_producer.return_value.send_stock_adjustment.assert_called_once_with(
-                        product_id=7, quantity=1, operation="DECREASE", note="recognized via dinov2"
+                        product_id=7, quantity=1, operation="DECREASE", note="recognized via dinov2",
+                        sku="test"
                     )
                 else:
                     self.api.get_producer.assert_not_called()

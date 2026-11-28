@@ -12,7 +12,7 @@
     {
       "name": "productId",
       "type": "long",
-      "doc": "Internal product identifier."
+      "doc": "Internal product identifier in the originating service."
     },
     {
       "name": "quantity",
@@ -39,6 +39,12 @@
       "type": ["null", "string"],
       "default": null,
       "doc": "Optional free-text note."
+    },
+    {
+      "name": "sku",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Shared product identifier across services."
     }
   ]
 }

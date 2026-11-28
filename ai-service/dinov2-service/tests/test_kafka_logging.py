@@ -20,8 +20,9 @@ class KafkaLoggingTests(unittest.TestCase):
 
     def test_queue_and_confirmed_delivery_are_distinct_and_correlated(self):
         with self.assertLogs(module.logger, level="DEBUG") as logs:
-            self.producer.send_stock_adjustment(21, 1, "DECREASE")
+            self.producer.send_stock_adjustment(21, 1, "DECREASE", sku=" SKU-21 ")
         args = self.producer._producer.produce.call_args.kwargs
+        self.assertEqual(args["value"]["sku"], "SKU-21")
         self.assertIn("sending StockAdjustmentRequested", logs.output[0])
         self.assertIn("queued (delivery pending)", logs.output[1])
         self.assertEqual([record.levelname for record in logs.records], ["DEBUG", "DEBUG"])
@@ -45,7 +46,7 @@ class KafkaLoggingTests(unittest.TestCase):
         self.producer._producer.produce.side_effect = ValueError("serialization failed")
         with self.assertLogs(module.logger, level="DEBUG") as logs:
             with self.assertRaises(ValueError):
-                self.producer.send_stock_adjustment(21, 1, "DECREASE")
+                self.producer.send_stock_adjustment(21, 1, "DECREASE", sku="SKU-21")
         self.assertIn("enqueue failed", "\n".join(logs.output))
         self.assertNotIn("Kafka queued", "\n".join(logs.output))
         self.producer._producer.poll.assert_not_called()
@@ -55,3 +56,10 @@ class KafkaLoggingTests(unittest.TestCase):
         with self.assertLogs(module.logger, level="WARNING") as logs:
             self.producer.flush(5)
         self.assertIn("delivery not confirmed", logs.output[0])
+
+    def test_invalid_sku_or_quantity_never_enqueues(self):
+        for sku, quantity in [(None, 1), (" ", 1), ("SKU", 0), ("SKU", -1)]:
+            with self.subTest(sku=sku, quantity=quantity):
+                with self.assertRaises(ValueError):
+                    self.producer.send_stock_adjustment(21, quantity, "DECREASE", sku=sku)
+        self.producer._producer.produce.assert_not_called()

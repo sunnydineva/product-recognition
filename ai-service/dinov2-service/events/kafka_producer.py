@@ -30,7 +30,7 @@ class EventProducer:
             self._schema_registry,
             _load_schema("StockAdjustmentRequested.avsc"),
             to_dict=lambda obj, ctx: obj,
-            conf={"auto.register.schemas": False, "use.latest.version": True},
+            conf={"auto.register.schemas": False, "use.latest.version": False},
         )
         self._key_serializer = StringSerializer("utf_8")
 
@@ -66,7 +66,16 @@ class EventProducer:
         quantity: int,
         operation: str,
         note: str | None = None,
+        *,
+        sku: str,
     ) -> None:
+
+        if not sku or not sku.strip():
+            raise ValueError("SKU is required for stock adjustment")
+
+        if quantity <= 0:
+            raise ValueError("Quantity must be positive")
+
         value = {
             "eventId": str(uuid.uuid4()),
             "productId": product_id,
@@ -74,6 +83,7 @@ class EventProducer:
             "operation": operation,
             "timestamp": int(datetime.now(timezone.utc).timestamp() * 1000),
             "note": note,
+            "sku": sku.strip(),
         }
         topic = "ai.product.stock-adjustment-requested"
         logger.debug(
