@@ -30,9 +30,9 @@ CATALOG_DIR = Path(__file__).resolve().parent / "catalog"
 
 
 app = FastAPI(
-    title="Product Recognition API — DINOv2",
+    title="StockVision — DINOv2 API",
     description=(
-        "API for recognizing previously enrolled products using "
+        "StockVision API for recognizing previously enrolled products using "
         "DINOv2 visual embeddings and similarity matching."
     ),
     version="1.0.0",

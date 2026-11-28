@@ -3,7 +3,8 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Разпознаване и наличности</title>
+    <title>StockVision — Визуално управление на наличности</title>
+    <link rel="icon" href="/stockvision.svg?v=1" type="image/svg+xml">
     <style>
         body { font-family: system-ui, sans-serif; max-width: 1000px; margin: 50px auto; padding: 20px; color: #182b40; background: #f4f6f9; }
         nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; margin: 30px 0; }
@@ -12,6 +13,7 @@
         a:focus-visible { outline: 3px solid #e1a518; outline-offset: 4px; }
         nav p { color: #43566d; line-height: 1.6; }
         .note { line-height: 1.6; color: #43566d; }
+        .tagline { margin: -8px 0 0; color: #43566d; }
         .app-nav { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 12px; align-items: baseline; font-size: .9rem; line-height: 1.5; }
         .app-nav a { display: inline-block; padding: 6px 0; color: #155b9d; background: transparent; border: 0; border-radius: 0; text-decoration: underline; }
         .app-nav summary { cursor: pointer; padding: 6px 0; }
@@ -31,8 +33,8 @@
             <a href="/api/inventory/swagger-ui/index.html">Inventory API</a>
         </details>
     </nav>
-    <h1>Разпознаване и наличности</h1>
-    <p>Изберете какво искате да направите.</p>
+    <h1>StockVision</h1>
+    <p class="tagline">Визуално управление на наличности</p>
     <nav aria-label="Основни екрани">
         <a href="/enroll"><h2>Добавяне на продукт</h2><p>Запис на изображения, SKU, име, бележка и начално количество за нов продукт.</p></a>
         <a href="/camera"><h2>Камера</h2><p>Следене на обекти и показване на резултатите от разпознаване.</p></a>

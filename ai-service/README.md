@@ -1,12 +1,12 @@
-# AI Product Recognition
+# StockVision
 
 Database setup, ownership, existing-volume upgrade precautions, and canonical
 versus local IDs: [database foundation](../infrastructure/database/README.md).
 
 A Python-based AI system for detecting, recognizing, and tracking products in warehouse environments.
 
-The system uses computer vision to identify products from images and video streams. Recognition results will be sent to
-a Java Inventory Service to monitor stock levels and generate low-stock alerts.
+The system uses computer vision to identify products from images and video streams. Recognition can request stock
+adjustments from the Java Inventory Service; applied movements are visible in inventory history.
 
 ## System Architecture
 
@@ -61,7 +61,7 @@ flowchart LR
 
 %%{init: {"flowchart": {"nodeSpacing": 12, "rankSpacing": 25}}}%%
 flowchart LR
-    A["AI Product Recognition"] -----> B["YOLO Service"]
+    A["StockVision"] -----> B["YOLO Service"]
     A -----> C["DINOv2 Service"]
     B -----> D["Detection & Tracking"]
     D ------ E["Product Enrollment"]
@@ -165,7 +165,7 @@ cd dinov2-service
 ```
 
 ```bash
-cd /home/sunny/ss/projects/product-recognition
+cd /home/sunny/ss/projects/stockvision
 
 JAVA_HOME="$HOME/.jdks/openjdk-25" \
 PATH="$HOME/.jdks/openjdk-25/bin:$PATH" \
@@ -204,7 +204,7 @@ internet.
 
 **Public URL:**
 
-https://ai-product-recognition.my-expenses.xyz
+https://stockvision.my-expenses.xyz
 
 ### Service Routing
 
@@ -262,7 +262,7 @@ The consumer listens on `localhost:9092` and prints received events to the log.
 ProductCreationRequested:
 
 ```bash
-cd /home/sunny/ss/projects/product-recognition/ai-service
+cd /home/sunny/ss/projects/stockvision/ai-service
 ```
 
 ```bash

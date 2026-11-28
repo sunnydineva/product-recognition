@@ -1,8 +1,20 @@
-# AI Product Recognition
+# StockVision
+
+**Визуално управление на наличности**
+
+Primary address: https://stockvision.my-expenses.xyz
+
+Legacy alias: https://ai-product-recognition.my-expenses.xyz
 
 A Python-based AI system for detecting, recognizing, and tracking products in warehouse environments.
 
-The system uses computer vision to identify products from images and video streams. Recognition results will be sent to a Java Inventory Service to monitor stock levels and generate low-stock alerts.
+The system uses computer vision to identify products from images and video streams.
+Recognition can request stock adjustments from the Java Inventory Service via Kafka.
+Applied movements are visible in inventory history.
+
+The local project directory is `/home/sunny/ss/projects/stockvision`. The Docker
+Compose project remains `ai-service`, with existing database names, volumes,
+container names and Kafka/Avro identifiers preserved for data compatibility.
 
 ## System Architecture
 

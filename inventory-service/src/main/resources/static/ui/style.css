@@ -3,6 +3,7 @@ body { max-width: 1200px; margin: auto; padding: 20px; }
 header, section, aside { background: white; padding: 20px; margin-bottom: 18px; border-radius: 10px; }
 aside { border-left: 5px solid #b27800; background: #fff8e6; line-height: 1.6; }
 h1, h2 { margin-top: 0; }
+.brand { margin: 14px 0 0; color: #43566d; font-size: .9rem; }
 a { color: #155b9d; }
 .app-nav { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 12px; align-items: baseline; font-size: .9rem; line-height: 1.5; }
 .app-nav a { display: inline-block; padding: 6px 0; color: #155b9d; text-decoration: underline; }

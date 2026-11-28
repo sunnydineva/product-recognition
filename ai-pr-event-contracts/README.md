@@ -1,4 +1,4 @@
-# AI Product Recognition — Event Contracts
+# StockVision — Event Contracts
 
 Shared Avro event contracts for Kafka. Single source of truth for events produced
 and consumed by the AI service and the inventory service.
@@ -56,7 +56,7 @@ Register both schemas in your Confluent Schema Registry before producing/consumi
 
 ```bash
 # Example (adjust URL)
-cd /home/sunny/ss/projects/product-recognition/ai-pr-event-contracts
+cd /home/sunny/ss/projects/stockvision/ai-pr-event-contracts
 python3 -c 'import json,sys; print(json.dumps({"schema":open(sys.argv[1]).read()}))' \
   schemas/ProductCreationRequested.avsc \
   | curl -X POST \

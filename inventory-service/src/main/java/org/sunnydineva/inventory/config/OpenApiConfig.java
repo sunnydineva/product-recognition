@@ -23,7 +23,7 @@ public class OpenApiConfig {
     @Bean
     OpenAPI inventoryOpenApi() {
         return new OpenAPI().addServersItem(new Server().url("/api/inventory")).info(new Info()
-                .title("Inventory Service API")
+                .title("StockVision — Inventory API")
                 .version("1.0.0")
                 .description("Inventory REST API exposed under /api/inventory. "
                         + "Inventory is the canonical owner of product name and note."));

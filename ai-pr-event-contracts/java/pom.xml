@@ -8,7 +8,7 @@
     <artifactId>ai-pr-event-contracts</artifactId>
     <version>1.0.0</version>
     <packaging>jar</packaging>
-    <name>AI Product Recognition Event Contracts</name>
+    <name>StockVision Event Contracts</name>
     <description>Shared Avro event contracts for Kafka (product creation and stock adjustment).</description>
 
     <properties>

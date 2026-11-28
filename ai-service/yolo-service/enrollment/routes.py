@@ -82,6 +82,14 @@ async def home_page():
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@router.get("/stockvision.svg", include_in_schema=False)
+async def stockvision_icon():
+    return FileResponse(
+        STATIC_DIR / "stockvision.svg",
+        media_type="image/svg+xml",
+    )
+
+
 @router.get("/enroll", include_in_schema=False)
 async def enroll_page():
     return FileResponse(STATIC_DIR / "enroll.html")

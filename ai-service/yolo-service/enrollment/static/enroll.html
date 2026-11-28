@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-    <title>Добавяне на продукт</title>
+    <title>StockVision — Добавяне на продукт</title>
+    <link rel="icon" href="/stockvision.svg?v=1" type="image/svg+xml">
     <style>
         * {
             box-sizing: border-box;
@@ -170,6 +171,12 @@
         .app-nav [aria-current="page"] {
             font-weight: bold;
         }
+
+        .brand {
+            margin: 14px 0 0;
+            color: #43566d;
+            font-size: .9rem;
+        }
     </style>
 </head>
 <body>
@@ -185,6 +192,7 @@
         <a href="/api/inventory/swagger-ui/index.html">Inventory API</a>
     </details>
 </nav>
+<p class="brand">StockVision — Визуално управление на наличности</p>
 <h1>Добавяне на продукт</h1>
 <p id="steps" role="status">1. Заснемане → 2. Данни → 3. Потвърждение</p>
 <section id="captureStep" aria-labelledby="captureHeading">

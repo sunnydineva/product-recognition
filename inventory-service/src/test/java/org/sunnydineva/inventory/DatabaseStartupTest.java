@@ -374,7 +374,7 @@ class DatabaseStartupTest {
                 if (path.equals("/v3/api-docs")) {
                     var json = context.getBean(com.fasterxml.jackson.databind.ObjectMapper.class)
                             .readTree(response.body());
-                    assertEquals("Inventory Service API", json.path("info").path("title").asText());
+                    assertEquals("StockVision — Inventory API", json.path("info").path("title").asText());
                     assertEquals("/api/inventory", json.path("servers").get(0).path("url").asText());
                     assertTrue(json.path("paths").has("/v1/products"));
                 }

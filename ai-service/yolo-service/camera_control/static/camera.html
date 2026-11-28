@@ -6,14 +6,46 @@
             name="viewport"
             content="width=device-width, initial-scale=1"
     >
-    <title>AI Product Recognition - Live Camera</title>
+    <title>StockVision — Разпознаване с камера</title>
+    <link rel="icon" href="/stockvision.svg?v=1" type="image/svg+xml">
 
     <style>
-        * { box-sizing: border-box; }
-        body { font-family: system-ui, sans-serif; max-width: 700px; margin: auto; padding: 12px; background: #f4f6f9; color: #182b40; }
-        h1 { font-size: 1.35rem; margin: 10px 0; }
-        h2 { font-size: 1.15rem; margin: 12px 0; }
-        section { background: white; padding: 14px; border-radius: 10px; margin-top: 14px; }
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: system-ui, sans-serif;
+            max-width: 700px;
+            margin: auto;
+            padding: 12px;
+            background: #f4f6f9;
+            color: #182b40;
+        }
+
+        h1 {
+            font-size: 1.35rem;
+            margin: 10px 0;
+        }
+
+        .brand {
+            margin: 14px 0 0;
+            color: #43566d;
+            font-size: .9rem;
+        }
+
+        h2 {
+            font-size: 1.15rem;
+            margin: 12px 0;
+        }
+
+        section {
+            background: white;
+            padding: 14px;
+            border-radius: 10px;
+            margin-top: 14px;
+        }
+
         .camera-container {
             position: relative;
             width: 100%;
@@ -22,6 +54,7 @@
             padding: 10px;
             border-radius: 10px;
         }
+
         video {
             display: block;
             width: 100%;
@@ -30,6 +63,7 @@
             background: #101820;
             border-radius: 8px;
         }
+
         .camera-container canvas {
             position: absolute;
             inset: 10px;
@@ -37,7 +71,13 @@
             height: calc(100% - 20px);
             pointer-events: none;
         }
-        .actions { display: flex; gap: 8px; margin-top: 10px; }
+
+        .actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 10px;
+        }
+
         button {
             flex: 1;
             padding: 12px;
@@ -49,26 +89,110 @@
             color: white;
             cursor: pointer;
         }
-        button.secondary { background: white; color: #155b9d; }
-        button:disabled { cursor: not-allowed; opacity: .5; }
-        #status { margin-top: 14px; color: #43566d; }
-        .results-scroll { overflow-x: auto; }
-        table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-        th, td { padding: 10px; text-align: left; border-bottom: 1px solid #d9e0e9; }
-        td { overflow-wrap: anywhere; max-width: 180px; }
-        .recognition-sent { background: #fff4ce; }
-        .recognition-matched { background: #e0f4e5; }
-        .recognition-unknown { background: #eee; }
-        .recognition-error { background: #fde4e4; }
-        .hint { font-size: .9rem; color: #43566d; line-height: 1.5; }
-        summary { padding: 12px 0; cursor: pointer; color: #155b9d; }
-        details p { font-size: .9rem; color: #43566d; line-height: 1.5; }
-        :focus-visible { outline: 3px solid #e1a518; outline-offset: 2px; }
-        .app-nav { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 12px; align-items: baseline; font-size: .9rem; line-height: 1.5; }
-        .app-nav a { display: inline-block; padding: 6px 0; color: #155b9d; text-decoration: underline; }
-        .app-nav summary { padding: 6px 0; }
-        .app-nav details a { margin-right: 12px; }
-        .app-nav [aria-current="page"] { font-weight: bold; }
+
+        button.secondary {
+            background: white;
+            color: #155b9d;
+        }
+
+        button:disabled {
+            cursor: not-allowed;
+            opacity: .5;
+        }
+
+        #status {
+            margin-top: 14px;
+            color: #43566d;
+        }
+
+        .results-scroll {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: .9rem;
+        }
+
+        th, td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid #d9e0e9;
+        }
+
+        td {
+            overflow-wrap: anywhere;
+            max-width: 180px;
+        }
+
+        .recognition-sent {
+            background: #fff4ce;
+        }
+
+        .recognition-matched {
+            background: #e0f4e5;
+        }
+
+        .recognition-unknown {
+            background: #eee;
+        }
+
+        .recognition-error {
+            background: #fde4e4;
+        }
+
+        .hint {
+            font-size: .9rem;
+            color: #43566d;
+            line-height: 1.5;
+        }
+
+        summary {
+            padding: 12px 0;
+            cursor: pointer;
+            color: #155b9d;
+        }
+
+        details p {
+            font-size: .9rem;
+            color: #43566d;
+            line-height: 1.5;
+        }
+
+        :focus-visible {
+            outline: 3px solid #e1a518;
+            outline-offset: 2px;
+        }
+
+        .app-nav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px 12px;
+            margin: 0 0 12px;
+            align-items: baseline;
+            font-size: .9rem;
+            line-height: 1.5;
+        }
+
+        .app-nav a {
+            display: inline-block;
+            padding: 6px 0;
+            color: #155b9d;
+            text-decoration: underline;
+        }
+
+        .app-nav summary {
+            padding: 6px 0;
+        }
+
+        .app-nav details a {
+            margin-right: 12px;
+        }
+
+        .app-nav [aria-current="page"] {
+            font-weight: bold;
+        }
     </style>
 </head>
 
@@ -78,12 +202,14 @@
     <a href="/camera" aria-current="page">Камера</a>
     <a href="/enroll">Добавяне на продукт</a>
     <a href="/api/inventory/ui/">Наличности</a>
-    <details><summary>API документация</summary>
+    <details>
+        <summary>API документация</summary>
         <a href="/yolo/docs">YOLO API</a>
         <a href="/recognize/docs">DINOv2 API</a>
         <a href="/api/inventory/swagger-ui/index.html">Inventory API</a>
     </details>
 </nav>
+<p class="brand">StockVision — Визуално управление на наличности</p>
 <h1>Разпознаване с камера</h1>
 
 
@@ -108,19 +234,26 @@
 <section aria-labelledby="recognitionHeading">
     <h2 id="recognitionHeading">Разпознати продукти</h2>
     <p class="hint">Стартирай камерата и покажи продукт. След това го изведи от кадъра —
-        резултатът ще се появи тук. Остави камерата включена, докато изчакаш.</p>
+        резултатът ще се появи тук. Остави камерата включена, докато изчакваш.</p>
     <p class="hint">SKU, име, бележка и сходство се показват само при статус
         „Разпознато“. За „Изпратено“, „Непознато“ и „Грешка“ тези полета са „—“.</p>
     <div class="results-scroll">
         <table aria-label="Резултати от DINOv2">
-            <thead><tr>
-                <th scope="col">Track ID</th><th scope="col">SKU</th>
-                <th scope="col">Име</th><th scope="col">Бележка</th>
-                <th scope="col">Сходство (%)</th><th scope="col">Статус</th>
+            <thead>
+            <tr>
+                <th scope="col">Track ID</th>
+                <th scope="col">SKU</th>
+                <th scope="col">Име</th>
+                <th scope="col">Бележка</th>
+                <th scope="col">Сходство (%)</th>
+                <th scope="col">Статус</th>
                 <th scope="col">Час</th>
-            </tr></thead>
+            </tr>
+            </thead>
             <tbody id="recognitionResults">
-                <tr><td colspan="7">Все още няма изпратени обекти.</td></tr>
+            <tr>
+                <td colspan="7">Все още няма изпратени обекти.</td>
+            </tr>
             </tbody>
         </table>
     </div>

@@ -118,7 +118,7 @@ def run_live_camera(
             save_preview(annotated_frame)
 
             cv2.imshow(
-                "AI Product Recognition - Live Camera",
+                "StockVision - Live Camera",
                 annotated_frame,
             )
 

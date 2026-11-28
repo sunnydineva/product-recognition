@@ -24,9 +24,9 @@ import os
 import tempfile
 
 app = FastAPI(
-    title="Product Enrollment API — YOLO",
+    title="StockVision — YOLO API",
     description=(
-        "API for product enrollment using YOLO. "
+        "StockVision API for product enrollment and detection using YOLO. "
         "Handles product detection and preparation of visual data "
         "for the product recognition system."
     ),

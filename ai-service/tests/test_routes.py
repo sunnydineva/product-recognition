@@ -17,7 +17,9 @@ import numpy as np
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-HOST = "ai-product-recognition.my-expenses.xyz"
+HOST = "stockvision.my-expenses.xyz"
+LEGACY_HOST = "ai-product-recognition.my-expenses.xyz"
+HOSTS = (HOST, LEGACY_HOST)
 DINO = {
     "/api/recognition/health": ("get", ["/health", "/recognize/health"]),
     "/api/recognition/encode": ("post", ["/encode"]),
@@ -412,8 +414,9 @@ class IngressTests(unittest.TestCase):
     def test_bounded_ingress_routing(self):
         rules = yaml.safe_load((ROOT / "cloudflared/config.yml").read_text())["ingress"]
         self.assertEqual(rules[-1], {"service": "http_status:404"})
-        self.assertTrue(all(rule.get("hostname") == HOST and "path" in rule
+        self.assertTrue(all(rule.get("hostname") in HOSTS and "path" in rule
                             for rule in rules[:-1]))
+        self.assertEqual({rule["hostname"] for rule in rules[:-1]}, set(HOSTS))
 
         def route(path, hostname=HOST):
             for rule in rules:
@@ -422,28 +425,67 @@ class IngressTests(unittest.TestCase):
                 if hostname == rule["hostname"] and re.search(rule["path"], path):
                     return rule["service"]
 
-        for mapping, port, prefix in ((DINO, 18102, "/recognize"), (YOLO, 18101, "/yolo")):
-            paths = [p for p, (_, aliases) in mapping.items() for p in (p, *aliases)]
-            paths += [prefix + suffix for suffix in
-                      ("/docs", "/docs/oauth2-redirect", "/openapi.json", "/redoc")]
-            for path in paths:
-                path = path.replace("{sku}", "test-sku")
-                target = 18101 if path == "/health" else port
-                for suffix in ("", "/"):
-                    self.assertEqual(route(path + suffix), f"http://127.0.0.1:{target}", path)
-        for path in ("/enroll", "/enroll.js", "/camera", "/camera.js", "/docs",
-                     "/docs/oauth2-redirect", "/openapi.json", "/redoc"):
-            self.assertEqual(route(path), "http://127.0.0.1:18101")
-        self.assertEqual(route("/"), "http://127.0.0.1:18101")
-        for path in ("/api/inventory/ui/", "/api/inventory/v1/products",
-                     "/api/inventory/v3/api-docs", "/api/inventory/swagger-ui/index.html"):
-            self.assertEqual(route(path), "http://127.0.0.1:8080")
-        for path in ("/anything", "/api/yolo/unknown", "/recognize/unknown",
-                     "/api/recognition/unknown", "/api/yolo/detect/extra",
-                     "/camera/ws/extra", "/api/products/preview/session", "/catalog/a/b/images",
-                     "/api/recognition/catalog/a/b/images", "/enrollXjs", "/health//"):
-            self.assertEqual(route(path), "http_status:404", path)
+        for hostname in HOSTS:
+            for mapping, port, prefix in ((DINO, 18102, "/recognize"),
+                                          (YOLO, 18101, "/yolo")):
+                paths = [p for p, (_, aliases) in mapping.items()
+                         for p in (p, *aliases)]
+                paths += [prefix + suffix for suffix in
+                          ("/docs", "/docs/oauth2-redirect", "/openapi.json", "/redoc")]
+                for path in paths:
+                    path = path.replace("{sku}", "test-sku")
+                    target = 18101 if path == "/health" else port
+                    for suffix in ("", "/"):
+                        self.assertEqual(
+                            route(path + suffix, hostname),
+                            f"http://127.0.0.1:{target}", (hostname, path))
+            for path in ("/enroll", "/enroll.js", "/camera", "/camera.js",
+                         "/stockvision.svg", "/docs", "/docs/oauth2-redirect",
+                         "/openapi.json", "/redoc"):
+                self.assertEqual(route(path, hostname), "http://127.0.0.1:18101")
+            self.assertEqual(route("/", hostname), "http://127.0.0.1:18101")
+            for path in ("/api/inventory/ui/", "/api/inventory/v1/products",
+                         "/api/inventory/v3/api-docs",
+                         "/api/inventory/swagger-ui/index.html"):
+                self.assertEqual(route(path, hostname), "http://127.0.0.1:8080")
+            for path in ("/anything", "/api/yolo/unknown", "/recognize/unknown",
+                         "/api/recognition/unknown", "/api/yolo/detect/extra",
+                         "/camera/ws/extra", "/api/products/preview/session",
+                         "/catalog/a/b/images", "/api/recognition/catalog/a/b/images",
+                         "/enrollXjs", "/health//"):
+                self.assertEqual(route(path, hostname), "http_status:404",
+                                 (hostname, path))
         self.assertEqual(route("/api/yolo/health", "other.example"), "http_status:404")
+
+    def test_stockvision_branding_and_icon(self):
+        root_icon = ROOT.parent / "stockvision.svg"
+        self.assertTrue(root_icon.is_file())
+        icon_copies = (
+            ROOT / "yolo-service/enrollment/static/stockvision.svg",
+            ROOT.parent / "inventory-service/src/main/resources/static/ui/stockvision.svg",
+        )
+        for copy in icon_copies:
+            self.assertEqual(copy.read_bytes(), root_icon.read_bytes(), copy)
+
+        pages = {
+            ROOT / "yolo-service/enrollment/static/index.html": "/stockvision.svg",
+            ROOT / "yolo-service/enrollment/static/enroll.html": "/stockvision.svg",
+            ROOT / "yolo-service/camera_control/static/camera.html": "/stockvision.svg",
+            ROOT.parent / "inventory-service/src/main/resources/static/ui/index.html":
+                "/api/inventory/ui/stockvision.svg",
+        }
+        for path, icon_href in pages.items():
+            with self.subTest(page=str(path)):
+                html = path.read_text()
+                self.assertIn("<title>StockVision —", html)
+                self.assertIn("StockVision", html)
+                self.assertIn("Визуално управление на наличности", html)
+                self.assertRegex(
+                    html,
+                    r'<link rel="icon" href="'
+                    + re.escape(icon_href)
+                    + r'(\?v=[0-9]+)?" type="image/svg\+xml">',
+                )
 
 
 if __name__ == "__main__":
