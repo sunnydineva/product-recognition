@@ -394,7 +394,7 @@ class IngressTests(unittest.TestCase):
             ROOT / "yolo-service/enrollment/static/index.html": "/",
             ROOT / "yolo-service/enrollment/static/enroll.html": "/enroll",
             ROOT / "yolo-service/camera_control/static/camera.html": "/camera",
-            ROOT.parent / "backend/inventory-service/src/main/resources/static/ui/index.html":
+            ROOT.parent / "inventory-service/src/main/resources/static/ui/index.html":
                 "/api/inventory/ui/",
         }
         expected = ["/", "/camera", "/enroll", "/api/inventory/ui/",
@@ -407,7 +407,7 @@ class IngressTests(unittest.TestCase):
                 self.assertIsNotNone(nav)
                 self.assertEqual(re.findall(r'href="([^"]+)"', nav.group(1)), expected)
                 self.assertIn(f'href="{current}" aria-current="page"', nav.group(1))
-                self.assertIn("<details><summary>API документация</summary>", nav.group(1))
+                self.assertRegex(nav.group(1), r"<details>\s*<summary>API документация</summary>")
 
     def test_bounded_ingress_routing(self):
         rules = yaml.safe_load((ROOT / "cloudflared/config.yml").read_text())["ingress"]

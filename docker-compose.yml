@@ -54,7 +54,7 @@ services:
   # See /home/sunny/ss/projects/test/online-shop/docker-compose.yml
   inventory-service:
     build:
-      context: ./backend/inventory-service
+      context: inventory-service
       dockerfile: Dockerfile
     container_name: ai-product-recognition-inventory
     restart: unless-stopped

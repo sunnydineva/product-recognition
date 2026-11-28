@@ -11,7 +11,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[3]
 INFRA = ROOT / "infrastructure/database"
 AI = ROOT / "ai-service/database/migrations"
-INVENTORY = ROOT / "backend/inventory-service/src/main/resources/db/migration"
+INVENTORY = ROOT / "inventory-service/src/main/resources/db/migration"
 
 
 class ProvisioningGuardsTest(unittest.TestCase):

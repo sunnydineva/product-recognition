@@ -6,7 +6,7 @@ with `name: ai-service` preserving the existing project and volume identity.
 Keep that project name and volume; never use `down -v`
 to upgrade. AI owns its existing database (default `product_recognition`) and
 `ai-service/database/migrations`; inventory owns `inventory` and
-`backend/inventory-service/src/main/resources/db/migration`. There are no
+`inventory-service/src/main/resources/db/migration`. There are no
 cross-database foreign keys. Each database has its own Flyway history.
 
 ## Fresh volume
@@ -124,7 +124,7 @@ tmpfs data, no published ports, and read-only script mounts, then removes it.
 It verifies real PostgreSQL constraints, additive AI migration, service isolation,
 and provisioning guards/idempotency, not Flyway or Java startup.
 No existing Compose service, database or volume is touched.
-Java checks: `cd backend/inventory-service && mvn test` (Java 25 and private
+Java checks: `cd inventory-service && mvn test` (Java 25 and private
 Maven artifacts required). Existing AI integration tests read `.env` and connect
 to services; they are **not** safe offline foundation checks.
 
@@ -134,7 +134,7 @@ With Java 25, Maven dependencies available, Docker running, and an already cache
 `pgvector/pgvector:pg17` image, run from repository root:
 
 ```sh
-cd backend/inventory-service
+cd inventory-service
 RUN_INVENTORY_DATABASE_STARTUP_TEST=1 mvn -B -Dtest=DatabaseStartupTest test
 ```
 
