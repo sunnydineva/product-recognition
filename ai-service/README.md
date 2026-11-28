@@ -107,7 +107,8 @@ the [YOLO Service README](yolo-service/README.md).
 The DINOv2 service generates 384-dimensional visual embeddings from product images using the pretrained
 `facebook/dinov2-small` model.
 
-The image encoder and `/api/recognition/encode` API are implemented and tested. These embeddings will be used for product similarity
+The image encoder and `/api/recognition/encode` API are implemented and tested. These embeddings will be used for
+product similarity
 search and SKU recognition.
 
 For implementation details and API documentation, see the [DINOv2 Service README](dinov2-service/README.md).
@@ -163,7 +164,15 @@ cd dinov2-service
 ../.venv/bin/uvicorn api:app --host 0.0.0.0 --port 18102 --reload
 ```
 
-Swagger UI: http://127.0.0.1:18102/recognize/docs
+```bash
+cd /home/sunny/ss/projects/product-recognition
+
+JAVA_HOME="$HOME/.jdks/openjdk-25" \
+PATH="$HOME/.jdks/openjdk-25/bin:$PATH" \
+mvn -f inventory-service/pom.xml package -DskipTests
+
+docker compose up -d --build inventory-service
+```
 
 ### Stop the Services
 
@@ -201,9 +210,9 @@ https://ai-product-recognition.my-expenses.xyz
 
 The tunnel routes requests to the locally running services:
 
-| Endpoint                | Local Service              |
-|-------------------------|----------------------------|
-| `/enroll`               | YOLO — `127.0.0.1:18101`   |
+| Endpoint                     | Local Service              |
+|------------------------------|----------------------------|
+| `/enroll`                    | YOLO — `127.0.0.1:18101`   |
 | `/api/yolo/products/preview` | YOLO — `127.0.0.1:18101`   |
 | `/api/yolo/products/approve` | YOLO — `127.0.0.1:18101`   |
 | `/api/recognition/recognize` | DINOv2 — `127.0.0.1:18102` |
@@ -223,12 +232,24 @@ WebSockets, documentation URLs and deprecated catalog operations.
 ### How Events Are Published
 
 - **ProductCreationRequested** — published when a product is approved/enrolled via `POST /api/yolo/products/approve`.
-- **StockAdjustmentRequested** — published when a product is recognized via `POST /api/recognition/recognize` (operation: DECREASE).
+- **StockAdjustmentRequested** — published when a product is recognized via `POST /api/recognition/recognize`
+  (operation: DECREASE).
 
 ### Starting the Inventory Service Consumer
 
+Stock adjustments resolve inventory products by SKU, not the AI product ID.
+Migration V5 adds transactional receipts: repeated delivery of the same event ID
+applies stock changes once; conflicting payloads are rejected. Separate recognition
+requests with different event IDs remain separate movements.
+
+Before deployment, register the updated `StockAdjustmentRequested` Avro schema
+and regenerate/distribute the Java event contract. Automatic schema registration
+is disabled in the Python producer. Legacy events without SKU are rejected;
+their recovery/quarantine policy and broker replay behavior still need an explicit
+deployment decision. Never resolve these events using the AI product ID.
+
 ```bash
-cd backend/inventory-service
+cd inventory-service
 JAVA_HOME=/home/sunny/.jdks/openjdk-25 \\
 PATH=/home/sunny/.jdks/openjdk-25/bin:$PATH \\
 mvn spring-boot:run

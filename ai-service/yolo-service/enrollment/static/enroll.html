@@ -6,35 +6,170 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <title>Добавяне на продукт</title>
     <style>
-        * { box-sizing: border-box; }
-        body { font-family: system-ui, sans-serif; max-width: 600px; margin: auto; padding: 12px; background: #f4f6f9; color: #182b40; }
-        h1 { font-size: 1.35rem; margin: 10px 0; }
-        h2 { font-size: 1.15rem; margin: 12px 0; }
-        nav a { color: #155b9d; }
-        #steps { font-size: .9rem; color: #43566d; }
-        video { width: 100%; height: clamp(140px, 46dvh, 440px); object-fit: contain; background: #101820; border-radius: 10px; display: block; }
-        label { display: block; margin: 14px 0 5px; }
-        input:not([type=checkbox]), button { width: 100%; padding: 12px; font: inherit; border-radius: 6px; border: 1px solid #8998aa; }
-        input { background: white; }
-        button { cursor: pointer; min-height: 46px; background: #155b9d; color: white; margin: 5px 0; }
-        button.secondary { background: white; color: #155b9d; }
-        button:disabled { opacity: .5; cursor: not-allowed; }
-        .actions { display: flex; gap: 8px; padding: 8px 0 max(8px, env(safe-area-inset-bottom)); }
-        [hidden] { display: none !important; }
-        .hint { font-size: .9rem; color: #43566d; line-height: 1.4; }
-        #status, #approvalStatus, #summary { white-space: pre-wrap; overflow-wrap: anywhere; }
-        #previewImages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-        .crop { background: white; padding: 10px; border-radius: 8px; }
-        .crop img { width: 100%; height: 140px; object-fit: contain; }
-        .crop p { font-size: .8rem; }
-        summary { padding: 16px 0; cursor: pointer; }
-        :focus-visible { outline: 3px solid #e1a518; outline-offset: 2px; }
-        @media (max-height: 500px) and (orientation: landscape) { video { height: 40dvh; } }
-        .app-nav { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 12px; align-items: baseline; font-size: .9rem; line-height: 1.5; }
-        .app-nav a { display: inline-block; padding: 6px 0; color: #155b9d; text-decoration: underline; }
-        .app-nav summary { cursor: pointer; padding: 6px 0; }
-        .app-nav details a { margin-right: 12px; }
-        .app-nav [aria-current="page"] { font-weight: bold; }
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: system-ui, sans-serif;
+            max-width: 600px;
+            margin: auto;
+            padding: 12px;
+            background: #f4f6f9;
+            color: #182b40;
+        }
+
+        h1 {
+            font-size: 1.35rem;
+            margin: 10px 0;
+        }
+
+        h2 {
+            font-size: 1.15rem;
+            margin: 12px 0;
+        }
+
+        nav a {
+            color: #155b9d;
+        }
+
+        #steps {
+            font-size: .9rem;
+            color: #43566d;
+        }
+
+        video {
+            width: 100%;
+            height: clamp(140px, 46dvh, 440px);
+            object-fit: contain;
+            background: #101820;
+            border-radius: 10px;
+            display: block;
+        }
+
+        label {
+            display: block;
+            margin: 14px 0 5px;
+        }
+
+        input:not([type=checkbox]), button {
+            width: 100%;
+            padding: 12px;
+            font: inherit;
+            border-radius: 6px;
+            border: 1px solid #8998aa;
+        }
+
+        input {
+            background: white;
+        }
+
+        button {
+            cursor: pointer;
+            min-height: 46px;
+            background: #155b9d;
+            color: white;
+            margin: 5px 0;
+        }
+
+        button.secondary {
+            background: white;
+            color: #155b9d;
+        }
+
+        button:disabled {
+            opacity: .5;
+            cursor: not-allowed;
+        }
+
+        .actions {
+            display: flex;
+            gap: 8px;
+            padding: 8px 0 max(8px, env(safe-area-inset-bottom));
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
+        .hint {
+            font-size: .9rem;
+            color: #43566d;
+            line-height: 1.4;
+        }
+
+        #status, #approvalStatus, #summary {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        #previewImages {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        .crop {
+            background: white;
+            padding: 10px;
+            border-radius: 8px;
+        }
+
+        .crop img {
+            width: 100%;
+            height: 140px;
+            object-fit: contain;
+        }
+
+        .crop p {
+            font-size: .8rem;
+        }
+
+        summary {
+            padding: 16px 0;
+            cursor: pointer;
+        }
+
+        :focus-visible {
+            outline: 3px solid #e1a518;
+            outline-offset: 2px;
+        }
+
+        @media (max-height: 500px) and (orientation: landscape) {
+            video {
+                height: 40dvh;
+            }
+        }
+
+        .app-nav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px 12px;
+            margin: 0 0 12px;
+            align-items: baseline;
+            font-size: .9rem;
+            line-height: 1.5;
+        }
+
+        .app-nav a {
+            display: inline-block;
+            padding: 6px 0;
+            color: #155b9d;
+            text-decoration: underline;
+        }
+
+        .app-nav summary {
+            cursor: pointer;
+            padding: 6px 0;
+        }
+
+        .app-nav details a {
+            margin-right: 12px;
+        }
+
+        .app-nav [aria-current="page"] {
+            font-weight: bold;
+        }
     </style>
 </head>
 <body>
@@ -43,7 +178,8 @@
     <a href="/camera">Камера</a>
     <a href="/enroll" aria-current="page">Добавяне на продукт</a>
     <a href="/api/inventory/ui/">Наличности</a>
-    <details><summary>API документация</summary>
+    <details>
+        <summary>API документация</summary>
         <a href="/yolo/docs">YOLO API</a>
         <a href="/recognize/docs">DINOv2 API</a>
         <a href="/api/inventory/swagger-ui/index.html">Inventory API</a>
@@ -54,7 +190,7 @@
 <section id="captureStep" aria-labelledby="captureHeading">
     <h2 id="captureHeading" tabindex="-1">1. Заснемане</h2>
     <video id="camera" autoplay muted playsinline></video>
-    <p class="hint">Покажи продукта от няколко страни. Записът спира автоматично след 12 секунди или с „Спри“.</p>
+    <p class="hint">Покажи продукта от няколко страни. Записът спира автоматично след 12 секунди или със „Спри“.</p>
     <div class="actions">
         <button id="startCamera" type="button" class="secondary">Отвори камерата</button>
         <button id="record" type="button" disabled>Запиши продукт</button>
@@ -73,7 +209,8 @@
             <input id="sku" type="text" maxlength="128" required autocomplete="off">
             <label for="initialQuantity">Начално количество</label>
             <input id="initialQuantity" type="number" min="0" max="2147483647" step="1" value="0" inputmode="numeric">
-            <p class="hint">Само за нов SKU в inventory. При съществуващ продукт наличността не се променя. Празно поле означава 0.</p>
+            <p class="hint">Само за нов SKU в inventory. При съществуващ продукт наличността не се променя. Празно поле
+                означава 0.</p>
             <details id="extraDetails">
                 <summary>Допълнителни данни (по избор)</summary>
                 <label for="name">Име</label>
@@ -105,6 +242,6 @@
 </section>
 <p id="status" role="status" aria-live="polite"></p>
 <p class="hint">Видеото се пази временно само в този таб до изпращане. Презареждането на страницата го губи.</p>
-<script src="/enroll.js?v=10"></script>
+<script src="/enroll.js?v=11"></script>
 </body>
 </html>

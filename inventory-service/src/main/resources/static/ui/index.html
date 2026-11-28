@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Контрол на наличностите</title>
-    <link rel="stylesheet" href="/api/inventory/ui/style.css?v=2">
+    <link rel="stylesheet" href="/api/inventory/ui/style.css?v=4">
 </head>
 <body>
 <header>
@@ -21,12 +21,6 @@
     </nav>
     <h1>Контрол на наличностите</h1>
 </header>
-<aside>
-    <strong>Разпознаване ≠ складово движение.</strong>
-    Камерата показва изпращане към DINOv2 и резултат от разпознаване.
-    Kafka доставката и прилагането на AI събитията в inventory не са потвърдени в този екран.
-    „Приложено в inventory“ тук се показва само след успешен отговор за ръчна корекция.
-</aside>
 <main>
     <section aria-labelledby="productsHeading">
         <h2 id="productsHeading">Продукти</h2>
@@ -91,7 +85,13 @@
             <button id="historyNext" type="button" disabled>Следващи</button>
         </div>
     </section>
+    <aside>
+        <strong>Разпознаване ≠ складово движение.</strong>
+        Камерата показва изпращане към DINOv2 и резултат от разпознаване.
+        Kafka доставката и прилагането на AI събитията в inventory не са потвърдени в този екран.
+        „Приложено в inventory“ тук се показва само след успешен отговор за ръчна корекция.
+    </aside>
 </main>
-<script type="module" src="/api/inventory/ui/app.js"></script>
+<script type="module" src="/api/inventory/ui/app.js?v=4"></script>
 </body>
 </html>
