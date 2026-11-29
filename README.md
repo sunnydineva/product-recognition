@@ -6,6 +6,15 @@ Primary address: https://stockvision.my-expenses.xyz
 
 Legacy alias: https://ai-product-recognition.my-expenses.xyz
 
+## Sign-in and access
+
+The public application is protected by Cloudflare Access. Its access policy
+allows only email addresses explicitly included in the Access allowlist; that
+list is maintained in Cloudflare and is not stored in this repository.
+
+The configured identity providers are Google and Facebook. Facebook sign-in is
+restricted to developers; Google is available to the other permitted users.
+
 A Python-based AI system for detecting, recognizing, and tracking products in warehouse environments.
 
 The system uses computer vision to identify products from images and video streams.
