@@ -3,8 +3,38 @@ import {request, adjustmentBody, createAdjustments} from "./core.js";
 const el = id => document.getElementById(id);
 let productPage = 0, historyPage = 0, query = "", selected = null;
 let productVersion = 0, historyVersion = 0, selectionVersion = 0;
+let stockRefreshVersion = 0;
 let adjustments;
 let sending = false;
+let searchTimer;
+const nameDrafts = new Map(), nameSaves = new Set();
+const nameResults = new Map();
+
+function productStatus(id) {
+    const result = nameResults.get(id);
+    status("productStatus", result?.message ?? "", result?.kind ?? "");
+}
+
+function lockProduct() {
+    el("productFields").disabled = !selected || nameSaves.has(selected.id);
+}
+
+async function refreshStock(id, version) {
+    const refreshVersion = ++stockRefreshVersion;
+    let product;
+    try {
+        product = await request(`/products/${id}`);
+    } catch (error) {
+        if (refreshVersion !== stockRefreshVersion ||
+            version !== selectionVersion || selected?.id !== id) return;
+        throw error;
+    }
+    if (refreshVersion !== stockRefreshVersion ||
+        version !== selectionVersion || selected?.id !== id) return;
+    selected.stock = product.stock;
+    el("selectedStock").textContent = `Наличност: ${product.stock.quantity}`;
+    await loadHistory();
+}
 
 function status(id, message, kind = "") {
     el(id).textContent = message;
@@ -34,6 +64,7 @@ function lockAdjustment() {
 }
 
 async function loadProducts() {
+    clearTimeout(searchTimer);
     const version = ++productVersion;
     status("productsStatus", "Зареждане…");
     el("products").replaceChildren();
@@ -49,8 +80,8 @@ async function loadProducts() {
             const td = document.createElement("td");
             const button = document.createElement("button");
             button.type = "button";
-            button.textContent = "Избери";
-            button.setAttribute("aria-label", `Избери ${product.sku}`);
+            button.textContent = "Редактирай";
+            button.setAttribute("aria-label", `Редактирай ${product.sku}`);
             button.onclick = () => selectProduct(product.id);
             td.appendChild(button);
             tr.appendChild(td);
@@ -66,17 +97,27 @@ async function loadProducts() {
 
 async function selectProduct(id, focus = true) {
     const version = ++selectionVersion;
+    const nameResult = nameResults.get(id);
     selected = null;
+    lockProduct();
     ++historyVersion;
     el("detail").hidden = el("historySection").hidden = true;
     try {
         const product = await request(`/products/${id}`);
         if (version !== selectionVersion) return;
+        // A GET started before a successful PATCH may still contain the old name.
+        const latestResult = nameResults.get(id);
+        if (latestResult !== nameResult && latestResult?.name !== undefined) {
+            product.name = latestResult.name;
+        }
         selected = product;
         historyPage = 0;
         el("detail").hidden = el("historySection").hidden = false;
         el("selectedHeading").textContent = `${product.sku} — ${product.name}`;
         el("selectedStock").textContent = `Наличност: ${product.stock.quantity}`;
+        el("productName").value = nameDrafts.get(id) ?? product.name;
+        productStatus(id);
+        lockProduct();
         el("quantity").value = "";
         el("note").value = "";
         lockAdjustment();
@@ -119,9 +160,17 @@ async function sendAdjustment() {
     status("adjustStatus", `Изпраща се ръчна корекция за inventory ID ${productId}…`);
     try {
         const movement = await adjustments.send();
-        status("adjustStatus", `Приложено в inventory. Продукт ID ${productId}, движение #${movement.id}, наличност след движението: ${movement.quantityAfter}.`, "success");
+        const successMessage = `Приложено в inventory. Продукт ID ${productId}, движение #${movement.id}, наличност след движението: ${movement.quantityAfter}.`;
+        status("adjustStatus", successMessage, "success");
         await loadProducts();
-        if (selected?.id === productId) await selectProduct(productId, false);
+        if (selected?.id === productId) {
+            try {
+                await refreshStock(productId, selectionVersion);
+            } catch (error) {
+                status("productsStatus",
+                    `Неуспешно обновяване на наличността: ${error.message}`, "error");
+            }
+        }
     } catch (error) {
         const unknown = adjustments.pending;
         status("adjustStatus", unknown
@@ -133,15 +182,72 @@ async function sendAdjustment() {
     }
 }
 
-el("searchForm").onsubmit = event => {
-    event.preventDefault();
+function searchInput() {
+    clearTimeout(searchTimer);
+    ++productVersion; // Invalidate even before the debounced request starts.
     query = el("search").value.trim();
     productPage = 0;
+    el("products").replaceChildren();
+    el("productsPrev").disabled = el("productsNext").disabled = true;
+    status("productsStatus", "Зареждане…");
+}
+el("search").oninput = () => {
+    searchInput();
+    searchTimer = setTimeout(loadProducts, 350);
+};
+el("searchForm").onsubmit = event => {
+    event.preventDefault();
+    searchInput();
     loadProducts();
 };
 el("refresh").onclick = () => {
     loadProducts();
-    if (selected) selectProduct(selected.id, false);
+    if (selected) {
+        const version = selectionVersion;
+        refreshStock(selected.id, version).catch(error => {
+            if (version === selectionVersion) status("productsStatus", `Неуспешно зареждане: ${error.message}`, "error");
+        });
+    }
+};
+el("productName").oninput = () => {
+    if (selected) nameDrafts.set(selected.id, el("productName").value);
+};
+el("productForm").onsubmit = async event => {
+    event.preventDefault();
+    if (!selected || nameSaves.has(selected.id)) return;
+    const id = selected.id;
+    const draft = el("productName").value, name = draft.trim();
+    nameDrafts.set(id, draft);
+    if (!name || name.length > 255) {
+        status("productStatus", "Въведете име до 255 символа.", "error");
+        return;
+    }
+    nameSaves.add(id);
+    nameResults.set(id, {message: "Запазване…"});
+    lockProduct();
+    productStatus(id);
+    try {
+        const product = await request(`/products/${id}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({name}),
+        });
+        nameResults.set(id, {name: product.name, message: "Името е запазено.", kind: "success"});
+        if (nameDrafts.get(id) === draft) nameDrafts.delete(id);
+        if (selected?.id === id) {
+            selected.name = product.name;
+            el("selectedHeading").textContent = `${selected.sku} — ${product.name}`;
+            el("productName").value = nameDrafts.get(id) ?? product.name;
+            productStatus(id);
+        }
+        loadProducts();
+    } catch (error) {
+        nameResults.set(id, {message: `Неуспешно запазване: ${error.message}`, kind: "error"});
+        if (selected?.id === id) productStatus(id);
+    } finally {
+        nameSaves.delete(id);
+        lockProduct();
+    }
 };
 for (const [id, delta] of [["productsPrev", -1], ["productsNext", 1]]) {
     el(id).onclick = () => { productPage = Math.max(0, productPage + delta); loadProducts(); };

@@ -5,10 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>StockVision — Контрол на наличностите</title>
     <link rel="icon" href="/api/inventory/ui/stockvision.svg?v=1" type="image/svg+xml">
-    <link rel="stylesheet" href="/api/inventory/ui/style.css?v=5">
+    <link rel="stylesheet" href="/api/inventory/ui/style.css?v=8">
+    <link rel="stylesheet" href="/footer.css?v=1">
 </head>
 <body>
 <header>
+    <div class="site-header">
+        <a class="brand-lockup" href="/">
+            <img src="/api/inventory/ui/stockvision.svg?v=1" alt="" width="28" height="28">
+            <span>StockVision</span>
+        </a>
+    </div>
     <nav class="app-nav" aria-label="Навигация">
         <a href="/">Начало</a>
         <a href="/camera">Камера</a>
@@ -19,9 +26,10 @@
             <a href="/recognize/docs">DINOv2 API</a>
             <a href="/api/inventory/swagger-ui/index.html">Inventory API</a>
         </details>
+        <a href="/camera-management">Управление на камери</a>
     </nav>
-    <p class="brand">StockVision — Визуално управление на наличности</p>
     <h1>Контрол на наличностите</h1>
+    <p class="page-subtitle">Продукти, текуща наличност, история и ръчни корекции.</p>
 </header>
 <main>
     <section aria-labelledby="productsHeading">
@@ -50,6 +58,14 @@
     <section id="detail" aria-labelledby="selectedHeading" hidden>
         <h2 id="selectedHeading" tabindex="-1"></h2>
         <p id="selectedStock"></p>
+        <form id="productForm">
+            <fieldset id="productFields">
+                <legend>Данни за продукта</legend>
+                <label>Име <input id="productName" type="text" maxlength="255" required></label>
+                <button type="submit">Запази името</button>
+            </fieldset>
+            <p id="productStatus" role="status"></p>
+        </form>
         <h3>Ръчна корекция</h3>
         <p>Добавя или изважда бройки, не задава абсолютна наличност. Промяната се записва в историята.</p>
         <form id="adjustForm">
@@ -94,6 +110,8 @@
         „Приложено в inventory“ тук се показва само след успешен отговор за ръчна корекция.
     </aside>
 </main>
-<script type="module" src="/api/inventory/ui/app.js?v=4"></script>
+<script type="module" src="/api/inventory/ui/app.js?v=5"></script>
+<div id="site-footer"></div>
+<script src="/footer.js?v=1" defer></script>
 </body>
 </html>

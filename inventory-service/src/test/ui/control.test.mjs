@@ -110,7 +110,7 @@ test("UI safely renders metadata, pages history and confirms manual corrections"
     const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
     const ctx = vm.createContext({
         document: {getElementById: el, createElement: () => new Element()},
-        URLSearchParams, console, adjustmentBody,
+        URLSearchParams, console, adjustmentBody, clearTimeout,
         confirm: () => confirmed,
         sessionStorage: storage(),
         createAdjustments: store => createAdjustments(store, async () => {
@@ -134,6 +134,8 @@ test("UI safely renders metadata, pages history and confirms manual corrections"
     await flush();
     assert.ok(requests.some(path => path.startsWith("/products/7/stock-movements?")));
     assert.equal(el("selectedStock").textContent, "Наличност: 9");
+    el("productName").value = "Unsaved name";
+    el("productName").oninput();
     el("operation").value = "INCREASE";
     el("quantity").value = "1";
     el("adjustForm").onsubmit({preventDefault() {}});
@@ -144,4 +146,6 @@ test("UI safely renders metadata, pages history and confirms manual corrections"
     await flush();
     assert.equal(posts, 1);
     assert.match(el("adjustStatus").textContent, /Приложено в inventory/);
+    assert.equal(el("productName").value, "Unsaved name",
+        "stock correction refresh must not discard the separate product draft");
 });

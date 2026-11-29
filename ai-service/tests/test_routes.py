@@ -400,7 +400,8 @@ class IngressTests(unittest.TestCase):
                 "/api/inventory/ui/",
         }
         expected = ["/", "/camera", "/enroll", "/api/inventory/ui/",
-                    "/yolo/docs", "/recognize/docs", "/api/inventory/swagger-ui/index.html"]
+                    "/yolo/docs", "/recognize/docs", "/api/inventory/swagger-ui/index.html",
+                    "/camera-management"]
         for path, current in pages.items():
             with self.subTest(page=str(path)):
                 html = path.read_text()
@@ -468,18 +469,25 @@ class IngressTests(unittest.TestCase):
             self.assertEqual(copy.read_bytes(), root_icon.read_bytes(), copy)
 
         pages = {
-            ROOT / "yolo-service/enrollment/static/index.html": "/stockvision.svg",
-            ROOT / "yolo-service/enrollment/static/enroll.html": "/stockvision.svg",
-            ROOT / "yolo-service/camera_control/static/camera.html": "/stockvision.svg",
+            ROOT / "yolo-service/enrollment/static/index.html":
+                ("/stockvision.svg", True),
+            ROOT / "yolo-service/enrollment/static/enroll.html":
+                ("/stockvision.svg", False),
+            ROOT / "yolo-service/camera_control/static/camera.html":
+                ("/stockvision.svg", False),
             ROOT.parent / "inventory-service/src/main/resources/static/ui/index.html":
-                "/api/inventory/ui/stockvision.svg",
+                ("/api/inventory/ui/stockvision.svg", False),
         }
-        for path, icon_href in pages.items():
+        for path, (icon_href, has_tagline) in pages.items():
             with self.subTest(page=str(path)):
                 html = path.read_text()
                 self.assertIn("<title>StockVision —", html)
                 self.assertIn("StockVision", html)
-                self.assertIn("Визуално управление на наличности", html)
+                self.assertIn(
+                    '<p class="tagline">Визуално управление на наличности</p>'
+                    if has_tagline else '<p class="page-subtitle">',
+                    html,
+                )
                 self.assertRegex(
                     html,
                     r'<link rel="icon" href="'
