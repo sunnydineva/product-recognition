@@ -1,10 +1,11 @@
 import asyncio
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from starlette.responses import StreamingResponse
 
+from camera_control.capacity import CameraCapacityConflict
 from camera_control.manager import camera_manager
 from detection.preview import PREVIEW_PATH
 
@@ -48,7 +49,14 @@ async def camera_status():
                          "детекция и последващо разпознаване. Не стартира камерата на браузъра.")
 def camera_start():
     """Start the camera worker."""
-    return camera_manager.start()
+    try:
+        return camera_manager.start()
+    except CameraCapacityConflict:
+        raise HTTPException(
+            status_code=409,
+            detail="Управлявана камера е активна. Спрете я преди стартиране на "
+                   "сървърната камера.",
+        ) from None
 
 
 @router.post("/camera/stop", include_in_schema=False)

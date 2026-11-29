@@ -8,12 +8,20 @@ from pathlib import Path
 
 import psutil
 
+from camera_control.capacity import CameraCapacityConflict, lock as capacity_lock
 from detection.preview import clear_preview
 
 
 SERVICE_DIR = Path(__file__).resolve().parent.parent
 CAMERA_SCRIPT = SERVICE_DIR / "run_live_camera.py"
 PID_FILE = SERVICE_DIR / "camera.pid"
+
+
+def _managed_runtime_active() -> bool:
+    """Read the managed runtime reservation without constructing it."""
+    from camera_control.management import managed_active
+
+    return managed_active()
 
 
 class CameraManager:
@@ -95,7 +103,12 @@ class CameraManager:
         Returns:
             The worker startup state and PID.
         """
-        with self.lock:
+        with capacity_lock, self.lock:
+            if _managed_runtime_active():
+                raise CameraCapacityConflict(
+                    "Managed camera session is active; stop it before legacy start"
+                )
+
             process = self._find_process()
 
             if process is not None:

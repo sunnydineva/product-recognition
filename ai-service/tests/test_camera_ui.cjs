@@ -41,6 +41,16 @@ const run = code => vm.runInContext(code, context);
 const body = elements.get("recognitionResults");
 const html = fs.readFileSync(path.join(__dirname,
     "../yolo-service/camera_control/static/camera.html"), "utf8");
+assert.match(html, /<div class="camera-container">[\s\S]*?<video[\s\S]*?<\/video>[\s\S]*?<canvas id="overlay"><\/canvas>[\s\S]*?<\/div>/,
+    "video and detection overlay must share the positioned camera container");
+const cameraContainerStyle = html.match(/\.camera-container\s*\{([^}]*)\}/)?.[1] ?? "";
+const overlayStyle = html.match(/\.camera-container canvas\s*\{([^}]*)\}/)?.[1] ?? "";
+assert.match(cameraContainerStyle, /padding:\s*0\s*;/,
+    "camera container must not leave a gap around the video");
+assert.match(overlayStyle, /inset:\s*0\s*;/,
+    "detection overlay must touch the video window edges");
+assert.match(overlayStyle, /width:\s*100%\s*;/);
+assert.match(overlayStyle, /height:\s*100%\s*;/);
 for (const heading of ["Track ID", "SKU", "Име", "Бележка", "Сходство (%)", "Статус", "Час"]) {
     assert.match(html, new RegExp(`<th scope="col">${heading.replace(/[()%]/g, "\\$&")}</th>`));
 }

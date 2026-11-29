@@ -22,6 +22,9 @@ runs/
 # Generated YOLO crops
 crops/
 
+# Managed camera runtime owner lock and private session files
+yolo-service/camera-runtime/
+
 *.cache
 
 .env

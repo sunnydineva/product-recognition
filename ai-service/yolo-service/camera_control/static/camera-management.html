@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+    <meta charset="UTF-8">
+    <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1"
+    >
+    <title>StockVision — Управление на камери</title>
+    <link rel="icon" href="/stockvision.svg?v=1" type="image/svg+xml">
+    <link rel="stylesheet" href="/footer.css">
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: system-ui, sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 24px;
+            background: #f4f6f9;
+            color: #182b40;
+        }
+
+        body > :not(.site-header):not(.app-nav):not(script) {
+            max-width: 760px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        h1 {
+            font-size: 1.35rem;
+            margin: 10px 0;
+        }
+
+        .site-header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 12px;
+            margin: 2px 0 12px;
+        }
+
+        .brand-lockup {
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+            color: #155b9d;
+            font-weight: 700;
+            font-size: 1.05rem;
+            text-decoration: none;
+        }
+
+        .brand-lockup img {
+            width: 28px;
+            height: 28px;
+            border-radius: 7px;
+            display: block;
+        }
+
+        .page-subtitle {
+            margin: -2px 0 14px;
+            color: #43566d;
+            font-size: .95rem;
+            line-height: 1.5;
+        }
+
+        h2 {
+            font-size: 1.15rem;
+            margin: 12px 0;
+        }
+
+        section {
+            background: white;
+            padding: 14px;
+            border-radius: 10px;
+            margin-top: 14px;
+        }
+
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+        }
+
+        .field {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .field.full {
+            grid-column: 1 / -1;
+        }
+
+        label {
+            font-weight: 600;
+            font-size: .92rem;
+        }
+
+        input, select {
+            font: inherit;
+            min-height: 44px;
+            padding: 9px 10px;
+            border: 1px solid #b8c4d2;
+            border-radius: 6px;
+            background: white;
+            color: #182b40;
+            width: 100%;
+        }
+
+        .hint {
+            font-size: .88rem;
+            color: #43566d;
+            line-height: 1.5;
+            margin: 0;
+        }
+
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 14px;
+        }
+
+        button {
+            padding: 11px 16px;
+            font: inherit;
+            min-height: 44px;
+            border: 1px solid #155b9d;
+            border-radius: 6px;
+            background: #155b9d;
+            color: white;
+            cursor: pointer;
+        }
+
+        button.secondary {
+            background: white;
+            color: #155b9d;
+        }
+
+        button.danger {
+            background: white;
+            border-color: #a83232;
+            color: #a83232;
+        }
+
+        button:disabled {
+            cursor: not-allowed;
+            opacity: .5;
+        }
+
+        .message {
+            margin: 10px 0 0;
+            color: #43566d;
+            min-height: 1.4em;
+        }
+
+        .message.error {
+            color: #a83232;
+        }
+
+        .results-scroll {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: .9rem;
+        }
+
+        th, td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid #d9e0e9;
+            vertical-align: top;
+        }
+
+        td {
+            overflow-wrap: anywhere;
+        }
+
+        .row-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .row-actions button,
+        .row-actions a {
+            min-height: 36px;
+            padding: 6px 10px;
+            font-size: .85rem;
+        }
+
+        .row-actions a {
+            display: inline-flex;
+            align-items: center;
+            border: 1px solid #155b9d;
+            border-radius: 6px;
+            color: #155b9d;
+            text-decoration: none;
+        }
+
+        .status-running {
+            color: #1d6b35;
+            font-weight: 700;
+        }
+
+        .status-failed {
+            color: #a83232;
+            font-weight: 700;
+        }
+
+        summary {
+            padding: 12px 0;
+            cursor: pointer;
+            color: #155b9d;
+        }
+
+        details p {
+            font-size: .9rem;
+            color: #43566d;
+            line-height: 1.5;
+        }
+
+        :focus-visible {
+            outline: 3px solid #e1a518;
+            outline-offset: 2px;
+        }
+
+        .app-nav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px 14px;
+            margin: 0 0 16px;
+            padding: 8px 12px;
+            align-items: center;
+            font-size: .9rem;
+            line-height: 1.5;
+            background: white;
+            border: 1px solid #dde3ea;
+            border-radius: 10px;
+        }
+
+        .app-nav a {
+            display: inline-block;
+            padding: 4px 2px;
+            color: #155b9d;
+            text-decoration: none;
+            border-bottom: 2px solid transparent;
+        }
+
+        .app-nav a:hover {
+            border-bottom-color: #155b9d;
+        }
+
+        .app-nav summary {
+            padding: 4px 2px;
+        }
+
+        .app-nav details a {
+            margin-right: 12px;
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 12px;
+            }
+
+            .form-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .actions button {
+                flex: 1;
+            }
+        }
+    </style>
+</head>
+
+<body>
+<header class="site-header">
+    <a class="brand-lockup" href="/">
+        <img src="/stockvision.svg?v=1" alt="" width="28" height="28">
+        <span>StockVision</span>
+    </a>
+</header>
+<nav class="app-nav" aria-label="Навигация">
+    <a href="/">Начало</a>
+    <a href="/camera">Камера</a>
+    <a href="/enroll">Добавяне на продукт</a>
+    <a href="/api/inventory/ui/">Наличности</a>
+    <details>
+        <summary>API документация</summary>
+        <a href="/yolo/docs">YOLO API</a>
+        <a href="/recognize/docs">DINOv2 API</a>
+        <a href="/api/inventory/swagger-ui/index.html">Inventory API</a>
+    </details>
+    <a href="/camera-management" aria-current="page">Управление на камери</a>
+</nav>
+<h1>Управление на камери</h1>
+<p class="page-subtitle">Записване на камери и управление на сървърни сесии.</p>
+
+<section aria-labelledby="formHeading">
+    <h2 id="formHeading">Нова камера</h2>
+    <form id="cameraForm" novalidate>
+        <div class="form-grid">
+            <div class="field full">
+                <label for="name">Име</label>
+                <input id="name" name="name" type="text" maxlength="120" required
+                       autocomplete="off">
+            </div>
+            <div class="field">
+                <label for="kind">Тип</label>
+                <select id="kind" name="kind">
+                    <option value="BROWSER">Камера на устройството</option>
+                    <option value="USB">USB камера</option>
+                    <option value="RTSP">IP камера (RTSP)</option>
+                </select>
+            </div>
+            <div class="field" id="usbFields" hidden>
+                <label for="usbIndex">USB индекс</label>
+                <input id="usbIndex" name="usb_index" type="number" min="0" step="1"
+                       inputmode="numeric">
+            </div>
+            <div class="field full" id="rtspFields" hidden>
+                <label for="rtspUrl">RTSP URL</label>
+                <input id="rtspUrl" name="rtsp_url" type="text" autocomplete="off"
+                       spellcheck="false">
+            </div>
+        </div>
+        <p class="hint" id="kindHint"></p>
+        <div class="actions">
+            <button id="saveCamera" type="submit">Запази</button>
+            <button id="cancelEdit" type="button" class="secondary" hidden>Отказ</button>
+        </div>
+        <p id="formMessage" class="message" role="status" aria-live="polite"></p>
+    </form>
+</section>
+
+<section aria-labelledby="listHeading">
+    <h2 id="listHeading">Записани камери</h2>
+    <p class="hint">Статусът е на сървърната сесия. Браузърните сесии не се броят тук.
+        След промяна на конфигурацията ревизията се увеличава.</p>
+    <div class="actions">
+        <button id="refreshCameras" type="button" class="secondary">Обнови</button>
+    </div>
+    <p id="listMessage" class="message" role="status" aria-live="polite"></p>
+    <div class="results-scroll">
+        <table aria-label="Записани камери">
+            <thead>
+            <tr>
+                <th scope="col">Име</th>
+                <th scope="col">Тип</th>
+                <th scope="col">Източник</th>
+                <th scope="col">Ревизия</th>
+                <th scope="col">Статус</th>
+                <th scope="col">Действия</th>
+            </tr>
+            </thead>
+            <tbody id="cameraRows">
+            <tr>
+                <td colspan="6">Зареждане...</td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+    <p id="emptyMessage" class="hint" hidden>Все още няма записани камери.</p>
+</section>
+
+<div id="site-footer"></div>
+<script src="/footer.js" defer></script>
+
+<script src="/camera-management.js?v=2"></script>
+</body>
+</html>

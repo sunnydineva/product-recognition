@@ -11,3 +11,5 @@ authlib
 cachetools
 attrs
 fastavro
+psycopg[binary]
+cryptography

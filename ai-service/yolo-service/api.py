@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 from fastapi import FastAPI, UploadFile, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.openapi.docs import (
     get_redoc_html,
     get_swagger_ui_html,
@@ -20,6 +21,7 @@ from detection.best_crop import (
     BestCropSaver,
 )  # нова функционалност трябва да избира до 10 различни качествени изображения, затова не трябва директно да използва същата логика за избор и запис.
 from camera_control.router import router as camera_router
+from camera_control.management import router as camera_management_router
 import os
 import tempfile
 
@@ -38,8 +40,27 @@ app = FastAPI(
 )
 app.include_router(enrollment_router)
 app.include_router(camera_router)
+app.include_router(camera_management_router)
 
 modelYolo = YOLO("models/yolo11s.pt")
+
+FOOTER_DIR = Path(__file__).resolve().parent / "enrollment" / "static"
+
+
+@app.get("/footer.html", include_in_schema=False)
+async def footer_html():
+    return FileResponse(FOOTER_DIR / "footer.html", media_type="text/html")
+
+
+@app.get("/footer.css", include_in_schema=False)
+async def footer_css():
+    return FileResponse(FOOTER_DIR / "footer.css", media_type="text/css")
+
+
+@app.get("/footer.js", include_in_schema=False)
+async def footer_js():
+    return FileResponse(FOOTER_DIR / "footer.js", media_type="application/javascript")
+
 
 
 @app.get("/openapi.json", include_in_schema=False)
