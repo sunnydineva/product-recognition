@@ -1,2 +1,4 @@
 .idea/
 /.env
+demo/videos/*
+!demo/videos/.gitkeep

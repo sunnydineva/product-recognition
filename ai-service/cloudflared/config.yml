@@ -12,7 +12,7 @@ ingress:
     service: http://127.0.0.1:18102
 
   - hostname: stockvision.my-expenses.xyz
-    path: ^/(api/yolo/(detect|track|track-video|names|health|products/(preview|approve|db-status/[^/]+)|camera/(status|start|stop|stream|ws)|cameras(/[^/]+(/(start|stop|test|status|preview))?)?)|api/products/(preview|approve|db-status/[^/]+)|yolo/(docs(/oauth2-redirect)?|openapi[.]json|redoc)|docs(/oauth2-redirect)?|openapi[.]json|redoc|detect|track|track-video|yolo-names|health|stockvision[.]svg|footer[.](html|css|js)|enroll([.]js)?|camera-management([.]js)?|camera([.]js|/(status|start|stop|stream|ws))?)/?$
+    path: ^/(api/yolo/(detect|track|track-video|names|health|products/(preview|approve|db-status/[^/]+)|camera/(status|start|stop|stream|ws)|cameras(/[^/]+(/(start|stop|test|status|preview|results))?)?)|api/products/(preview|approve|db-status/[^/]+)|yolo/(docs(/oauth2-redirect)?|openapi[.]json|redoc)|docs(/oauth2-redirect)?|openapi[.]json|redoc|detect|track|track-video|yolo-names|health|stockvision[.]svg|footer[.](html|css|js)|enroll([.]js)?|camera-management([.]js)?|camera([.]js|/(status|start|stop|stream|ws))?)/?$
     service: http://127.0.0.1:18101
 
   - hostname: stockvision.my-expenses.xyz
@@ -39,6 +39,11 @@ ingress:
   - hostname: ai-product-recognition.my-expenses.xyz
     path: ^/api/inventory(/.*)?$
     service: http://127.0.0.1:8080
+
+  # Facebook Login - public legal pages
+  - hostname: stockvision.my-expenses.xyz
+    path: ^/(privacy|data-deletion)/?$
+    service: http://127.0.0.1:18101
 
   # Fallback
   - service: http_status:404

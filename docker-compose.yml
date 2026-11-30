@@ -73,9 +73,66 @@ services:
       postgres:
         condition: service_healthy
 
+  rtsp-demo-mediamtx:
+    image: bluenviron/mediamtx:1.12.3
+    profiles: ["rtsp-demo"]
+    restart: unless-stopped
+    environment:
+      MTX_RTSPTRANSPORTS: tcp
+      MTX_RTMP: "no"
+      MTX_HLS: "no"
+      MTX_WEBRTC: "no"
+      MTX_SRT: "no"
+      MTX_API: "no"
+      MTX_METRICS: "no"
+      MTX_PPROF: "no"
+    networks:
+      rtsp-demo:
+        ipv4_address: ${RTSP_DEMO_MEDIAMTX_IP:-172.30.253.2}
+
+  rtsp-demo-ffmpeg:
+    image: jrottenberg/ffmpeg:6.1-alpine
+    profiles: ["rtsp-demo"]
+    restart: unless-stopped
+    depends_on:
+      - rtsp-demo-mediamtx
+    volumes:
+      - type: bind
+        source: ${RTSP_DEMO_VIDEO_DIR:-./demo/videos}
+        target: /videos
+        read_only: true
+    command:
+      - -stream_loop
+      - "-1"
+      - -re
+      - -i
+      - /videos/${RTSP_DEMO_VIDEO_FILE:-demo-camera.mp4}
+      - -an
+      - -c:v
+      - libx264
+      - -preset
+      - ultrafast
+      - -tune
+      - zerolatency
+      - -f
+      - rtsp
+      - -rtsp_transport
+      - tcp
+      - rtsp://rtsp-demo-mediamtx:8554/demo
+    networks:
+      - rtsp-demo
+
 networks:
   shared-net:
     external: true
+  rtsp-demo:
+    name: ai-service-rtsp-demo
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${RTSP_DEMO_SUBNET:-172.30.253.0/29}
+          gateway: ${RTSP_DEMO_GATEWAY:-172.30.253.1}
 
 volumes:
   postgres_data:

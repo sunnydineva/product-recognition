@@ -17,6 +17,10 @@ DATABASE_URL = os.environ["DATABASE_URL"]
 
 
 class TestRecognitionIntegration(unittest.TestCase):
+    @unittest.skipUnless(
+        os.getenv("RUN_DINO_STOCK_SIDE_EFFECT_INTEGRATION") == "1",
+        "Live recognize requests may publish an inventory DECREASE event",
+    )
     def test_recognize_enrolled_product(self):
         sku = f"TEST-RECOGNITION-{uuid.uuid4().hex[:8]}"
         product_id = None

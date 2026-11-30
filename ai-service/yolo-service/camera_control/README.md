@@ -7,6 +7,8 @@
 
 - `GET/POST /api/yolo/cameras`, `PATCH/DELETE /api/yolo/cameras/{id}` — CRUD
   using `CameraConfiguration.prepare` and revision-checked repository calls.
+  `GET/POST /api/yolo/cameras/default` reads/sets the singleton global default;
+  a profile delete clears the reference through `ON DELETE SET NULL`.
   Public responses whitelist metadata only; ciphertext, RTSP URLs and
   credentials are never returned.
 - `POST /api/yolo/cameras/{id}/start|stop|test`,
@@ -15,8 +17,8 @@
   "page":"/camera"}` without reserving capture. RTSP uses the same managed
   tracking worker as USB when the explicit development opt-in is enabled.
 - `GET /camera-management` and `/camera-management.js` — Bulgarian management
-  page. It states that the link is **not protection**, RTSP defaults off, and
-  redirect SSRF risk requires verified system egress isolation before production.
+  page. The global default can be a saved server profile or the virtual
+  browser-camera source; RTSP defaults off outside local development.
 - `CAMERA_RUNTIME_DIR` selects the private runtime root. It defaults to
   `yolo-service/camera-runtime/`. The runtime singleton and owner lock are
   created lazily on the first start/test request; importing the router creates
@@ -25,8 +27,22 @@
   `/api/yolo/camera/start` returns 409 while a managed reservation exists, and
   managed start/test return 409 while the legacy worker is running. A shared
   in-process lock serializes the check-and-reserve step, and managed
-  patch/delete take the same lock before checking for an active session. Browser
-  WebSocket sessions remain client-local and unmanaged in this phase.
+  patch/delete/default changes take the same lock before checking for activity.
+  Browser WebSocket sessions reserve the same runtime owner and
+  `CAMERA_MAX_ACTIVE` capacity as server sessions; disconnect/stop releases
+  the lease. Default changes are refused while any browser or server session
+  is active.
+- `/camera` reads the global default from management. A null default selects
+  the local browser camera; a saved USB/RTSP default selects server capture.
+  There is no profile selector on this page. Browser capture is opened only
+  after an explicit Start click and sends JPEG frames through the preserved
+  `/api/yolo/camera/ws` contract. USB/RTSP use the server worker and
+  bounded no-store preview/result endpoints. Both paths use the same
+  `RecognitionPipeline` for BGR tracking, crops and recognition.
+- Server workers atomically publish a private latest preview and a bounded
+  latest-result snapshot. Recognition events use a fixed 100-entry sequence
+  ring; clients are told when their cursor fell behind. Result JSON is capped
+  at 256 KiB and excludes source/credential fields.
 - Storage failures map to a fixed 503; runtime/policy failures map to fixed
   409/503 messages. No exception text, SQL, driver output or source URL is
   placed in a response.
@@ -35,18 +51,21 @@
 (for example with Cloudflare Access) until authentication is added. A link
 inside “API документация” is discoverability only.
 
-**Not verified here:** the V5 migration was not applied, no live database or
-real camera capture was exercised. Tests use mocked repository/runtime and
-OpenCV/network boundaries only.
+**Local dev verification (2026-11-29):** AI Flyway V5/V6 were applied to the
+development database. The local MediaMTX RTSP source connected over TCP,
+decoded frames, and the managed worker published preview/results and finalized
+on Stop. DINOv2 returned a match and the inventory consumer recorded one
+DECREASE. No Cloudflare Access or system firewall rules were changed.
 
 ## Runtime foundation (internal)
 
 `runtime.py`, `capture.py`, `probe_worker.py`, `session_worker.py` and
-`worker_boot.py` provide a Linux-only runtime. The management routes use it for
-USB start/test/stop; legacy manager, PID file, preview and browser routes keep
-their existing behavior. No import constructs an owner or launches a worker.
-Do not claim global ownership across API processes until every adapter uses the
-same runtime root.
+`worker_boot.py` provide a Linux-only managed runtime for USB/RTSP start,
+test/stop, and browser leases. The legacy camera route retains its existing
+worker and shares the in-process capacity guard. No import constructs an owner
+or launches a worker. All API workers must use the same `CAMERA_RUNTIME_DIR`;
+its OS owner lock prevents competing managed runtimes, and CRUD/default
+mutations fail closed if another process holds that lock.
 
 - `CameraRuntime(root)` holds a nonblocking `flock` on `root/owner.lock`.
   Every future adapter/API process must use **one identical, operator-owned
@@ -62,7 +81,7 @@ same runtime root.
   Private randomized session directories contain separate previews. Preview
   images are capped at 2 MiB; preview data is unannotated in this internal worker.
 - Probes use a **separate entry point with no tracking/recognition imports**.
-  Default deadline is 5 seconds (maximum 30); timeout requests termination,
+  Default deadline is 20 seconds (maximum 30); timeout requests termination,
   kills and reaps within a further 3 seconds. They never instantiate a session,
   flush crops or publish events. If reaping fails, capacity stays reserved.
 - Tracking workers instantiate a fresh existing `BrowserCameraSession`, with
@@ -74,10 +93,12 @@ same runtime root.
   DECREASE **after capture stops**; a forced kill can lose unfinished work.
 - Owner death uses Linux `PR_SET_PDEATHSIG(SIGKILL)` with a parent-PID race
   check. This abnormal path cannot guarantee crop finalization. Normal stop
-  uses SIGTERM. No live process/signal/capture verification was performed.
-- RTSP validation requires a literal IPv4/IPv6 address, an exact allowlisted
-  IP:port, and rejects loopback/link-local/unspecified/multicast/reserved/known
-  metadata and shared-address space. Private LAN camera addresses remain usable.
+  uses SIGTERM. A local capture/start/stop smoke test passed; owner-death
+  signaling was not exercised.
+- RTSP accepts literal IPv4/IPv6 addresses only; DNS hostnames are rejected.
+  Exact IP:port entries are required in `CAMERA_RTSP_ALLOWLIST`. Loopback/link-local/
+  unspecified/multicast/reserved/known metadata and shared-address space are
+  rejected. Private LAN camera addresses remain usable.
   OpenCV/FFmpeg receives finite open/read timeouts; failed open/read operations
   have a bounded three attempts and failed capture objects are released.
 - `CAMERA_RTSP_ENABLED=1` is a **personal-development/testing-only opt-in**;
@@ -92,28 +113,29 @@ operator has implemented and verified an OS/network egress policy that also
 constrains redirected connections. This repository does not implement or verify
 that isolation. Cloudflare Access only gates ingress and is not egress isolation.
 
-Remaining exposure gates: browser gesture handling, bounded browser event
-transport and session track history, readiness/error reporting (a spawned
-process is not a ready camera), and API lifecycle cleanup. RTSP additionally
+Remaining exposure gates: readiness/error reporting (a spawned process is not
+necessarily a ready camera) and the unauthenticated management surface. RTSP additionally
 requires verified system egress isolation for any production/external use.
-Legacy and managed server capture are guarded in both directions,
-but browser sessions are still client-local and unmanaged. Runtime `close()` is
-explicit; callers must retain the owner lock when cleanup raises. Shutdown can
+Legacy and managed server capture are guarded in both directions. Browser
+leases count against the same runtime capacity, but browser capture itself
+remains local to the user device. Runtime `close()` is explicit; callers must
+retain the owner lock when cleanup raises. Shutdown can
 take the sum of bounded per-session deadlines. STOP racing a probe waits for its
 bounded probe operation before taking the session operation lock.
 
-The management routes and page are installed, but the migration and live
-capture paths were not executed in this change. Treat them as code-reviewed
-interfaces, not as proof of operational readiness. New policy settings now
-constrain managed start/test, but legacy routes still use their existing
-implementation. Do not rely on the management page as an access-control layer.
+Migrations and live camera paths are operator-managed and must be verified in
+each target environment. V5/V6 are applied in the current development
+database. RTSP checks apply to managed capture; the legacy camera route keeps
+its existing implementation. The management page is not an access-control
+layer.
 
 ## Persistence and configuration
 
-AI owns `database/migrations/V5__create_camera_configurations.sql`, using the
-existing AI Flyway mount/database, not inventory Flyway. Apply it only through
-the operator's reviewed migration procedure; nothing applies it on import or
-opens a database connection at startup. Configuration stores BROWSER, USB or
+A repository owner applies AI migrations through the existing AI Flyway
+mount/database, not inventory Flyway. V5 creates camera profiles; V6 creates
+the singleton default-profile reference. Both were applied to the current dev
+database via the project's Flyway compose service; nothing applies them on
+import or opens a database connection at startup. Configuration stores BROWSER, USB or
 RTSP profiles, never running state. Startup must remain manual, without resume.
 
 The repository uses existing `DATABASE_URL` and psycopg with bounded connect,
@@ -131,12 +153,11 @@ Settings in root `.env.example`:
   Keep disabled except for personal development/testing. It is not a production
   safety switch; verify system egress isolation first.
 - `CAMERA_RTSP_ALLOWLIST`: comma-separated **exact literal IP:port pairs**;
-  empty denies all. Example `192.168.1.20:554,[2001:db8::10]:8554`.
-  DNS names, wildcard, path, userinfo or implicit port are rejected. Only
-  `rtsp://` URLs with an allowlisted IP:port are accepted.
+  empty denies all. Hostnames, wildcard, path, userinfo or implicit port are
+  rejected. This development repository uses a local MediaMTX RTSP source;
+  hostnames and public RTSP streams are not used for the demo.
 - `CAMERA_MAX_ACTIVE`: default 1, accepted range 1–32. Counts managed
-  start/test reservations together; browser sessions remain client-local and
-  are not yet counted.
+  start/test reservations and active browser WebSocket leases together.
 - `CAMERA_RUNTIME_DIR`: optional private runtime root for the lazy managed
   runtime; defaults to `yolo-service/camera-runtime/`. It must be on a local
   filesystem owned by the service user.
@@ -154,46 +175,27 @@ not URL or ciphertext. Operators must not put passwords in camera names.
 Configuration errors never echo the input or driver diagnostics.
 
 IP allowlisting and private-network checks are validation, not an SSRF sandbox.
-Literal IPs avoid DNS rebinding for the configured endpoint, but RTSP redirect
-destinations are not constrained by this OpenCV/FFmpeg stack. No redirect safety
-is claimed. **System-level egress isolation is mandatory before production or
+RTSP redirects are not constrained by OpenCV/FFmpeg. No redirect safety is
+claimed. **System-level egress isolation is mandatory before production or
 external users; until implemented and verified, leave RTSP disabled.** Do not
 pass a decrypted source via argv, logs, status or preview URLs.
 
-## Pending phases / acceptance gates
+## Security and operational notes
 
-1. Single manager ownership across API processes; shared global capacity and
-   exclusive source reservations for start/test; no duplicate USB/RTSP capture.
-2. Isolated per-session trackers/previews; headless server workers; bounded
-   queues, worker deadlines and cleanup; capture-only test subprocess importing
-   no tracker/recognizer and publishing no inventory event.
-3. Browser profile start needs a client gesture, not server `VideoCapture`.
-   Integrate legacy browser/server flows explicitly, preserving response shapes.
-4. STOP releases capture and **finalizes pending best crops**. Recognition can
-   publish DECREASE after capture stops. Expose finalizing/failure states;
-   hard-kill timeout must not be reported as successful complete finalization.
-5. CRUD `/api/yolo/cameras`, start/stop/test/status/preview and the
-   `/camera-management` page are implemented with offline regression tests.
-    The V5 migration, live database and real USB/RTSP capture remain unverified.
-    RTSP is development-only; system egress isolation remains a mandatory
-    production/external-user gate.
+Access boundaries, RTSP/redirect limitations, environment settings, local
+MediaMTX setup and recognition side effects are documented in
+[`docs/security.md`](../../../docs/security.md). Do not put these infrastructure
+warnings back into customer-facing UI copy.
 
-## Exposure and deferred menu patch
+For the local RTSP source, place the user-provided video at
+`demo/videos/demo-camera.mp4` (or set `RTSP_DEMO_VIDEO_DIR` and
+`RTSP_DEMO_VIDEO_FILE` in ignored root `.env`), then run:
 
-The approved initial management interface is **UNAUTHENTICATED**. A link hidden
-under “API документация” is discoverability only, **not security**. Operators
-will configure Cloudflare Access separately. This change does not create or
-assume any Access policy. Restrict ingress until that protection is verified.
-
-The new page includes this link inside its own API документация `<details>`.
-The coordinator should still add the same link **inside the existing API
-документация `<details>`**, next to YOLO API, in
-`inventory-service/src/main/resources/static/ui/index.html` and
-`ai-service/yolo-service/enrollment/static/index.html` (and any other shared
-menu copies they own). Do not add it to main navigation:
-
-```html
-<a href="/camera-management">Управление на камери</a>
+```sh
+docker compose --profile rtsp-demo up -d
 ```
 
-Those files and existing camera/enrollment Bulgarian copy are untouched here.
+Only the RTSP demo containers join their dedicated private bridge; no RTSP port
+is published to the host/LAN. The video directory is mounted read-only.
+Changing the configured video path requires recreating the FFmpeg container,
+not rebuilding its image.

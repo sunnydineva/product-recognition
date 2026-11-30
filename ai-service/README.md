@@ -139,7 +139,7 @@ Run from repository root; Compose reads the root `.env` (template: `.env.example
 The Compose project remains `ai-service` to preserve existing volumes/networks.
 
 ```bash
-docker compose up -d
+docker compose --profile rtsp-demo up -d
 ```
 
 The YOLO and DINOv2 services run independently and require separate terminals.
