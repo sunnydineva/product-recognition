@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from camera_control.capture import RTSP_READ_ATTEMPTS, open_capture, read_frame
 from camera_control.configuration import CameraPolicy
+from camera_control.results import ResultStore
 from camera_control.worker_boot import guard_parent
 
 
@@ -42,9 +43,11 @@ def run(source, directory, cv2, session_factory):
     signal.signal(signal.SIGINT, lambda *_: stopped.set())
     capture = None
     session = None
+    results = ResultStore(directory)
     try:
         capture = open_capture(source, CameraPolicy.from_environment(), cv2)
         session = session_factory()
+        session._event_sink = results.publish_event
         # Do not rely on wall-clock folder names across concurrent processes.
         session.crop_saver.output_dir = str(directory / "crops")
         session.recognition_worker.shutdown(wait=True)
@@ -61,7 +64,8 @@ def run(source, directory, cv2, session_factory):
             image = encoded.tobytes()
             if len(image) > 2 * 1024 * 1024:
                 raise RuntimeError("Camera frame exceeds limit")
-            session.process_frame(image)
+            result = session.process_frame(frame)
+            results.publish_frame(result)
             temporary = directory / "preview.tmp"
             temporary.write_bytes(image)
             os.replace(temporary, directory / "preview.jpg")
@@ -88,10 +92,11 @@ def run(source, directory, cv2, session_factory):
 def main():
     payload = json.loads(sys.stdin.buffer.read(8193))
     guard_parent(payload["parent_pid"])
+    os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp"
     import cv2
-    from camera_control.browser_camera import BrowserCameraSession
+    from camera_control.recognition_pipeline import RecognitionPipeline
 
-    run(payload["source"], Path(payload["directory"]), cv2, BrowserCameraSession)
+    run(payload["source"], Path(payload["directory"]), cv2, RecognitionPipeline)
 
 
 if __name__ == "__main__":

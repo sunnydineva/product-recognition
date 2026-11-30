@@ -43,9 +43,31 @@ class CameraRepository:
 
     def list(self):
         return self._execute(
-            f"SELECT {PUBLIC_COLUMNS} FROM camera_configurations ORDER BY created_at, id",
+            f"SELECT {PUBLIC_COLUMNS}, "
+            "(d.camera_id = camera_configurations.id) AS is_default "
+            "FROM camera_configurations LEFT JOIN camera_default_profile d ON d.singleton "
+            "ORDER BY created_at, id",
             many=True,
         )
+
+    def default_id(self):
+        row = self._execute(
+            "SELECT camera_id FROM camera_default_profile WHERE singleton = TRUE",
+        )
+        return row["camera_id"] if row else None
+
+    def set_default(self, camera_id):
+        """Atomically replace the singleton selection and return its public ID."""
+        row = self._execute(
+            "UPDATE camera_default_profile SET camera_id = %s WHERE singleton = TRUE "
+            "AND (%s::uuid IS NULL OR EXISTS "
+            "(SELECT 1 FROM camera_configurations c WHERE c.id = %s)) "
+            "RETURNING camera_id",
+            (camera_id, camera_id, camera_id),
+        )
+        if row is None:
+            raise CameraConflict("Camera profile changed or no longer exists")
+        return row["camera_id"]
 
     def get(self, camera_id: UUID):
         return self._execute(
@@ -66,12 +88,12 @@ class CameraRepository:
         return (config.name, config.kind, config.usb_index, config.rtsp_host,
                 config.rtsp_port, config.source_ciphertext)
 
-    def create(self, config: CameraConfiguration):
+    def create(self, config: CameraConfiguration, identity=None):
         return self._execute(
             "INSERT INTO camera_configurations "
             "(id, name, kind, usb_index, rtsp_host, rtsp_port, source_ciphertext) "
             f"VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING {PUBLIC_COLUMNS}",
-            (uuid4(), *self._values(config)),
+            (identity or uuid4(), *self._values(config)),
         )
 
     def replace(self, camera_id: UUID, revision: int, config: CameraConfiguration):

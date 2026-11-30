@@ -2,11 +2,16 @@
 import importlib.util
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+from collections import deque
 from types import ModuleType, SimpleNamespace
+from threading import Lock
 import unittest
 from unittest.mock import MagicMock, patch
+import sys
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "yolo-service"))
 
 
 def load_camera():
@@ -29,6 +34,28 @@ def load_camera():
 class BrowserCameraTests(unittest.TestCase):
     def setUp(self):
         self.module = load_camera()
+        def offline_pipeline_init(session, event_sink=None,
+                                 executor_factory=ThreadPoolExecutor,
+                                 recognize_fn=None, demo_mode=False):
+            session.model = MagicMock()
+            session.crop_saver = MagicMock()
+            session.recognition_worker = executor_factory(max_workers=1)
+            session._recognition_events = deque(maxlen=100)
+            session._recognition_events_lock = Lock()
+            session._event_sink = event_sink
+            session._recognize_fn = recognize_fn or self.module.recognize_crop
+            session._demo_mode = demo_mode is True
+            session.pending_crops = {}
+            session.submitted_tracks = set()
+            session.active_tracks = set()
+            session.missing_frames = {}
+            session.max_missing_frames = 30
+
+        patcher = patch.object(
+            self.module.RecognitionPipeline, "__init__", offline_pipeline_init,
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
         with patch.object(self.module, "ThreadPoolExecutor"):
             self.session = self.module.BrowserCameraSession()
 
@@ -158,6 +185,9 @@ class BrowserCameraTests(unittest.TestCase):
         with patch.object(self.module.cv2, "imdecode", return_value=np.zeros((10, 20, 3))):
             result = self.session.process_frame(b"jpeg")
             second = self.session.process_frame(b"jpeg")
+            source_neutral = self.module.RecognitionPipeline.process_frame(
+                self.session, np.zeros((10, 20, 3), dtype=np.uint8),
+            )
         self.assertEqual(result["width"], 20)
         self.assertEqual(result["height"], 10)
         self.assertEqual(result["detections"], [{
@@ -166,6 +196,8 @@ class BrowserCameraTests(unittest.TestCase):
         }])
         self.assertEqual(result["recognition_events"][0]["track_id"], 2)
         self.assertEqual(second["recognition_events"], [])
+        self.assertEqual(source_neutral["detections"], result["detections"])
+        self.assertEqual(source_neutral["width"], result["width"])
 
     def test_missing_crop_not_submitted(self):
         self.session._submit_recognition(99)

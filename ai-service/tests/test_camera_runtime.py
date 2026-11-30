@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "yolo-service"))
 from camera_control.capture import open_capture, pinned_rtsp_source, probe
 from camera_control.configuration import CameraConfiguration, CameraConfigurationError, CameraPolicy
 from camera_control.runtime import CameraRuntime, CameraRuntimeError
+from camera_control.results import ResultStore
 from camera_control.session_worker import BoundedExecutor, run
 from camera_control.worker_boot import guard_parent
 from camera_control import probe_worker
@@ -29,6 +30,7 @@ class FakeProcess:
         self.terminated = False
         self.killed = False
         self.timeout = False
+        self.wait_timeouts = []
 
     def poll(self):
         return self.returncode
@@ -41,6 +43,7 @@ class FakeProcess:
         self.returncode = -9
 
     def wait(self, timeout):
+        self.wait_timeouts.append(timeout)
         if self.timeout and not self.killed:
             raise subprocess.TimeoutExpired("sanitized", timeout)
         self.returncode = self.returncode or 0
@@ -102,6 +105,27 @@ class RuntimeTests(unittest.TestCase):
             self.runtime.start("b", CameraConfiguration("Second", "USB", usb_index=1))
         self.assertEqual(len(self.processes), 1)
 
+    def test_browser_lease_uses_server_capacity_and_releases(self):
+        self.runtime.policy = CameraPolicy(frozenset({0, 1}), frozenset(), 1)
+        self.runtime.acquire_browser("browser-profile", "lease-a")
+        self.assertEqual(
+            self.runtime.status("browser-profile"),
+            {"status": "running", "source": "browser"},
+        )
+        with self.assertRaisesRegex(CameraRuntimeError, "capacity"):
+            self.runtime.start("server", self.config)
+        with self.assertRaisesRegex(CameraRuntimeError, "busy"):
+            self.runtime.acquire_browser("browser-profile", "lease-b")
+        self.runtime.release_browser("lease-a")
+        self.assertEqual(self.runtime.status("browser-profile"), {"status": "stopped"})
+        self.runtime.start("server", self.config)
+
+    def test_browser_lease_release_is_idempotent(self):
+        self.runtime.acquire_browser("profile", "lease")
+        self.runtime.release_browser("lease")
+        self.runtime.release_browser("lease")
+        self.assertEqual(self.runtime.browser_leases, {})
+
     def test_concurrent_start_and_test_only_one_reserves(self):
         entered, release = threading.Event(), threading.Event()
         original = self.spawn
@@ -134,6 +158,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_probe_success_and_timeout_reap_release(self):
         self.assertEqual(self.runtime.test("a", self.config), {"status": "ok"})
+        self.assertEqual(self.processes[-1].wait_timeouts, [20])
         self.assertEqual(self.runtime.sessions, {})
         self.assertEqual(self.invocations[0][0][-1], "camera_control.probe_worker")
         original = self.spawn
@@ -160,6 +185,19 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.runtime.stop("a", grace=0),
                          {"status": "failed", "finalized": False, "forced": True})
         self.assertIsNone(self.runtime.preview("a"))
+
+    def test_stopped_session_keeps_final_bounded_results_for_drain(self):
+        self.runtime.start("a", self.config)
+        session = self.runtime.sessions["a"]
+        store = ResultStore(session.directory)
+        store.publish_event({"track_id": 3, "status": "matched", "sku": "SKU"})
+        (session.directory / "finalized").touch()
+        result = self.runtime.stop("a")
+        self.assertEqual(result["status"], "stopped")
+        final = self.runtime.results("a", after=0)
+        self.assertEqual(final["sequence"], 1)
+        self.assertEqual(final["recognition_events"][0]["sku"], "SKU")
+        self.assertFalse(final["gap"])
 
     def test_unreaped_worker_retains_reservation(self):
         self.runtime.start("a", self.config)
@@ -220,9 +258,21 @@ class CaptureTests(unittest.TestCase):
             pinned_rtsp_source("rtsp://[2606:4700:4700::1111]:8554/live", ipv6_policy),
             "rtsp://[2606:4700:4700::1111]:8554/live")
         resolver = self.resolver("192.168.1.25")
-        with self.assertRaises(CameraConfigurationError):
+        with self.assertRaisesRegex(CameraConfigurationError, "Invalid RTSP URL or port"):
             pinned_rtsp_source("rtsp://camera.example/live", self.policy, resolver)
         resolver.assert_not_called()
+
+    def test_literal_ipv6_allowlist_and_default_port(self):
+        policy = CameraPolicy(
+            frozenset(), frozenset({("2606:4700:4700::1111", 554)}),
+            rtsp_enabled=True,
+        )
+        self.assertEqual(
+            pinned_rtsp_source("rtsp://[2606:4700:4700::1111]/live", policy),
+            "rtsp://[2606:4700:4700::1111]:554/live")
+        with self.assertRaisesRegex(CameraConfigurationError, "No RTSP IP allowlist"):
+            pinned_rtsp_source(
+                "rtsp://[2606:4700:4700::1111]:1935/live", policy)
 
     def test_allowlist_before_capture_and_rtsp_timeouts(self):
         cv2 = MagicMock()

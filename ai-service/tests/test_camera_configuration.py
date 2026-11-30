@@ -50,7 +50,7 @@ class ConfigurationTests(unittest.TestCase):
         with self.assertRaises(CameraConfigurationError):
             policy.check_rtsp("rtsp://192.168.1.25/live")
 
-    def test_policy_exact_pairs_and_canonical_hosts(self):
+    def test_policy_exact_ip_port_pairs_and_hostname_rejection(self):
         os.environ.update(CAMERA_USB_INDICES="0, 2",
                           CAMERA_RTSP_ALLOWLIST="192.168.1.25:554,[2606:4700:4700::1111]:8554",
                           CAMERA_MAX_ACTIVE="2")
@@ -65,6 +65,11 @@ class ConfigurationTests(unittest.TestCase):
                        "rtsp://192.168.1.26/live", "rtsp://camera.example/live"):
             with self.subTest(source=source), self.assertRaises(CameraConfigurationError):
                 policy.check_rtsp(source)
+        with self.assertRaisesRegex(CameraConfigurationError, "Invalid RTSP URL or port"):
+            policy.check_rtsp("rtsp://camera.example:1935/live")
+        with self.assertRaisesRegex(CameraConfigurationError, "Invalid camera policy"):
+            with patch.dict(os.environ, {"CAMERA_RTSP_ALLOWLIST": "camera.example:554"}):
+                CameraPolicy.from_environment()
 
     def test_rtsp_requires_explicit_opt_in_for_configuration(self):
         os.environ.update(
@@ -135,6 +140,7 @@ class ConfigurationTests(unittest.TestCase):
         os.environ["CAMERA_CREDENTIAL_KEY"] = Fernet.generate_key().decode()
         source = "rtsp://user:SECRET@192.168.1.25/private-path?token=PRIVATE"
         config = self.prepare(name="Remote", kind="RTSP", rtsp_url=source)
+        self.assertEqual(config.rtsp_host, "192.168.1.25")
         self.assertEqual(config.capture_source(self.policy, self.secrets), source)
         for secret in ("SECRET", "private-path", "PRIVATE"):
             self.assertNotIn(secret, config.source_ciphertext)

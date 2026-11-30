@@ -50,6 +50,14 @@ def stub(name, **attributes):
 
 def load_api(service):
     """Import actual route modules while replacing only external boundaries."""
+    if service == "yolo-service":
+        for name in (
+            "camera_control.router",
+            "camera_control.management",
+            "camera_control.browser_camera",
+            "camera_control.manager",
+        ):
+            sys.modules.pop(name, None)
     mocks = {
         "events.kafka_producer": stub("events.kafka_producer", get_producer=MagicMock()),
     }
@@ -103,8 +111,19 @@ class RouteTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        cls.runtime_directory = tempfile.TemporaryDirectory()
+        cls.runtime_environment = patch.dict(os.environ, {
+            "CAMERA_RUNTIME_DIR": cls.runtime_directory.name,
+            "CAMERA_RTSP_ENABLED": "0",
+        })
+        cls.runtime_environment.start()
         cls.dino = load_api("dinov2-service")
         cls.yolo = load_api("yolo-service")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.runtime_environment.stop()
+        cls.runtime_directory.cleanup()
 
     def test_schema_canonical_only_and_alias_handlers(self):
         all_ids = []
@@ -240,7 +259,8 @@ class RouteTests(unittest.TestCase):
                 }
                 sink(event)
                 self.assertEqual(
-                    ws.receive_json(), {"recognition_events": [event]}
+                    ws.receive_json(),
+                    {"recognition_events": [{**event, "sequence": 1}]},
                 )
 
     def test_frontend_served_urls(self):
@@ -262,7 +282,7 @@ class RouteTests(unittest.TestCase):
         self.assertIn('location.protocol === "https:"', camera)
         self.assertIn('id="name"', enroll_page)
         self.assertIn('id="note"', enroll_page)
-        for heading in ("Track ID", "SKU", "Име", "Бележка", "Сходство (%)", "Статус", "Час"):
+        for heading in ("ID", "SKU", "Име", "Бележка", "Сходство (%)", "Статус", "Час"):
             self.assertIn(f"<th scope=\"col\">{heading}</th>", camera_page)
 
     def test_enrollment_preview_and_approve_accept_optional_metadata(self):
@@ -408,9 +428,16 @@ class IngressTests(unittest.TestCase):
                 nav = re.search(r'<nav class="app-nav" aria-label="Навигация">(.*?)</nav>',
                                 html, re.S)
                 self.assertIsNotNone(nav)
-                self.assertEqual(re.findall(r'href="([^"]+)"', nav.group(1)), expected)
+                page_expected = (
+                    ["/", "/camera", "/enroll", "/api/inventory/ui/", "/camera-management"]
+                    if current == "/camera" else expected
+                )
+                self.assertEqual(re.findall(r'href="([^"]+)"', nav.group(1)), page_expected)
                 self.assertIn(f'href="{current}" aria-current="page"', nav.group(1))
-                self.assertRegex(nav.group(1), r"<details>\s*<summary>API документация</summary>")
+                if current == "/camera":
+                    self.assertNotIn("API документация", nav.group(1))
+                else:
+                    self.assertRegex(nav.group(1), r"<details>\s*<summary>API документация</summary>")
 
     def test_bounded_ingress_routing(self):
         rules = yaml.safe_load((ROOT / "cloudflared/config.yml").read_text())["ingress"]
@@ -474,7 +501,7 @@ class IngressTests(unittest.TestCase):
             ROOT / "yolo-service/enrollment/static/enroll.html":
                 ("/stockvision.svg", False),
             ROOT / "yolo-service/camera_control/static/camera.html":
-                ("/stockvision.svg", False),
+                ("/stockvision.svg", None),
             ROOT.parent / "inventory-service/src/main/resources/static/ui/index.html":
                 ("/api/inventory/ui/stockvision.svg", False),
         }
@@ -483,11 +510,13 @@ class IngressTests(unittest.TestCase):
                 html = path.read_text()
                 self.assertIn("<title>StockVision —", html)
                 self.assertIn("StockVision", html)
-                self.assertIn(
-                    '<p class="tagline">Визуално управление на наличности</p>'
-                    if has_tagline else '<p class="page-subtitle">',
-                    html,
-                )
+                if has_tagline is True:
+                    self.assertIn('<p class="tagline">Визуално управление на наличности</p>',
+                                  html)
+                elif has_tagline is False:
+                    self.assertIn('<p class="page-subtitle">', html)
+                else:
+                    self.assertNotIn('<p class="page-subtitle">', html)
                 self.assertRegex(
                     html,
                     r'<link rel="icon" href="'

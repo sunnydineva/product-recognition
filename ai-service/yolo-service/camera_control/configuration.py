@@ -2,7 +2,6 @@
 
 import ipaddress
 import os
-import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -13,36 +12,14 @@ class CameraConfigurationError(ValueError):
     """Safe, fixed messages only: never interpolate camera inputs or secrets."""
 
 
-def canonical_host(value: str) -> str:
-    if "%" in value:
-        raise CameraConfigurationError("Invalid RTSP host")
-    try:
-        return str(ipaddress.ip_address(value))
-    except ValueError:
-        pass
-    try:
-        host = value.encode("idna").decode("ascii").lower()
-    except (UnicodeError, AttributeError):
-        raise CameraConfigurationError("Invalid RTSP host") from None
-    if (
-        len(host) > 253
-        or not host
-        or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part)
-               for part in host.split("."))
-        or re.fullmatch(r"[0-9.]+", host)
-    ):
-        raise CameraConfigurationError("Invalid RTSP host")
-    return host
-
-
 def _rtsp_ip(value: str) -> str:
-    """RTSP endpoints must use literal IPs; DNS names are not accepted."""
+    """RTSP endpoints and policy entries are literal IPs only."""
     if "%" in value:
         raise CameraConfigurationError("Invalid RTSP host")
     try:
         address = ipaddress.ip_address(value)
     except ValueError:
-        raise CameraConfigurationError("RTSP requires a literal IP address") from None
+        raise CameraConfigurationError("Invalid RTSP URL or port") from None
     address = getattr(address, "ipv4_mapped", None) or address
     if (
         address.is_loopback or address.is_link_local or address.is_unspecified
@@ -72,8 +49,10 @@ def rtsp_endpoint(source: str) -> tuple[str, int]:
         if not 1 <= port <= 65535:
             raise ValueError
         return host, port
+    except CameraConfigurationError:
+        raise
     except ValueError:
-        raise CameraConfigurationError("Invalid RTSP source") from None
+        raise CameraConfigurationError("Invalid RTSP URL or port") from None
 
 
 @dataclass(frozen=True)
@@ -110,7 +89,10 @@ class CameraPolicy:
                     or parsed.port is None
                 ):
                     raise ValueError
-                endpoints.add(rtsp_endpoint("rtsp://" + item))
+                host, port = rtsp_endpoint("rtsp://" + item)
+                # Operator policy intentionally remains IP:port-only.
+                ipaddress.ip_address(host)
+                endpoints.add((host, port))
             return cls(indices, frozenset(endpoints), limit, enabled)
         except ValueError:
             raise CameraConfigurationError("Invalid camera policy configuration") from None
@@ -122,7 +104,11 @@ class CameraPolicy:
     def check_rtsp(self, source: str) -> tuple[str, int]:
         endpoint = rtsp_endpoint(source)
         if endpoint not in self.rtsp_endpoints:
-            raise CameraConfigurationError("RTSP endpoint is not allowed")
+            if not any(allowed_port == endpoint[1] for _, allowed_port in self.rtsp_endpoints):
+                raise CameraConfigurationError(
+                    "No RTSP IP allowlist is configured for this port"
+                )
+            raise CameraConfigurationError("RTSP IP endpoint is not allowlisted")
         return endpoint
 
     def require_rtsp_enabled(self) -> None:
@@ -145,7 +131,11 @@ class CameraSecrets:
 
     def decrypt(self, ciphertext: str) -> str:
         try:
-            return self._cipher().decrypt(ciphertext.encode("ascii")).decode("utf-8")
+            cipher = self._cipher()
+        except CameraConfigurationError:
+            raise
+        try:
+            return cipher.decrypt(ciphertext.encode("ascii")).decode("utf-8")
         except (InvalidToken, UnicodeError, ValueError):
             raise CameraConfigurationError("Camera source cannot be decrypted") from None
 

@@ -1,10 +1,13 @@
 """Offline management-route contracts; no DB, runtime, capture, model or network."""
 
 from datetime import datetime, timezone
+import fcntl
 import os
 from pathlib import Path
 import re
 import sys
+import tempfile
+import threading
 import unittest
 from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
@@ -38,6 +41,7 @@ class FakeRepository:
     def __init__(self):
         self.rows = {}
         self.configs = {}
+        self.default_camera_id = None
         self.failure = None
 
     def _maybe_fail(self):
@@ -46,7 +50,21 @@ class FakeRepository:
 
     def list(self):
         self._maybe_fail()
-        return [dict(row) for row in self.rows.values()]
+        return [
+            {**row, "is_default": identity == self.default_camera_id}
+            for identity, row in self.rows.items()
+        ]
+
+    def default_id(self):
+        self._maybe_fail()
+        return self.default_camera_id
+
+    def set_default(self, camera_id):
+        self._maybe_fail()
+        if camera_id is not None and camera_id not in self.rows:
+            raise CameraConflict("missing")
+        self.default_camera_id = camera_id
+        return camera_id
 
     def get(self, camera_id):
         self._maybe_fail()
@@ -109,6 +127,7 @@ class FakeRuntime:
         self.policy = policy
         self.secrets = secrets
         self.sessions = {}
+        self.browser_leases = {}
         self.started = []
         self.stopped = []
         self.tested = []
@@ -130,17 +149,27 @@ class FakeRuntime:
     def status(self, camera_id):
         return dict(self.status_value)
 
+    def acquire_browser(self, camera_id, lease_id):
+        self.browser_leases[lease_id] = camera_id
+
+    def release_browser(self, lease_id):
+        self.browser_leases.pop(lease_id, None)
+
     def preview(self, camera_id):
         return self.preview_data
 
 
 class ManagementTests(unittest.TestCase):
     def setUp(self):
+        self.runtime_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.runtime_directory.cleanup)
         self.environment = patch.dict(os.environ, {
             "CAMERA_USB_INDICES": "0,1",
             "CAMERA_RTSP_ALLOWLIST": "192.168.1.25:554",
             "CAMERA_RTSP_ENABLED": "1",
             "CAMERA_CREDENTIAL_KEY": Fernet.generate_key().decode(),
+            "CAMERA_RUNTIME_DIR": self.runtime_directory.name,
+            "DINOV2_RECOGNIZE_URL": "http://localhost:8000/api/recognition/recognize",
         }, clear=False)
         self.environment.start()
         self.addCleanup(self.environment.stop)
@@ -199,6 +228,135 @@ class ManagementTests(unittest.TestCase):
             self.assertNotIn("source_ciphertext", item)
             self.assertNotIn("rtsp_url", item)
 
+    def test_global_default_round_trip_and_conflict_while_any_session_active(self):
+        first = self.add_camera("BROWSER", name="Browser")
+        second = self.add_camera("USB", name="Server", usb_index=0)
+        response = self.client.get("/api/yolo/cameras/default")
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.json()["camera_id"])
+        response = self.client.post(
+            "/api/yolo/cameras/default", json={"camera_id": str(first["id"])},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["camera_id"], str(first["id"]))
+        self.assertTrue(next(item for item in self.client.get("/api/yolo/cameras").json()
+                             if item["id"] == str(first["id"]))["is_default"])
+
+        management._runtime = self.runtime
+        self.runtime.browser_leases["lease"] = str(first["id"])
+        response = self.client.post(
+            "/api/yolo/cameras/default", json={"camera_id": str(second["id"])},
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.repository.default_camera_id, first["id"])
+
+        self.runtime.browser_leases.clear()
+        response = self.client.post(
+            "/api/yolo/cameras/default", json={"camera_id": None},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.json()["camera_id"])
+
+    def test_mutations_fail_closed_when_another_process_owns_runtime_lock(self):
+        row = self.add_camera("USB", name="Server", usb_index=0)
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            os.environ, {"CAMERA_RUNTIME_DIR": directory}
+        ), patch.object(management, "_runtime", None):
+            lock_path = Path(directory) / "owner.lock"
+            lock_path.touch()
+            with lock_path.open("r") as owner:
+                fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.assertTrue(management.managed_active())
+                response = self.client.post(
+                    "/api/yolo/cameras/default", json={"camera_id": str(row["id"])},
+                )
+                self.assertEqual(response.status_code, 409)
+                response = self.client.patch(
+                    f"/api/yolo/cameras/{row['id']}",
+                    json={"revision": 1, "name": "Changed",
+                          "kind": "USB", "usb_index": 0},
+                )
+                self.assertEqual(response.status_code, 409)
+                fcntl.flock(owner, fcntl.LOCK_UN)
+            self.assertFalse(management.managed_active())
+
+    def test_browser_profile_websocket_reserves_and_releases_shared_runtime_lease(self):
+        from importlib import import_module
+
+        camera_routes = import_module("camera_control.router")
+        self.addCleanup(lambda: sys.modules.pop("camera_control.router", None))
+        profile = self.add_camera("BROWSER", name="Local")
+        app = FastAPI()
+        app.include_router(camera_routes.router)
+        app.include_router(management.router)
+        instance = MagicMock()
+        instance.process_frame.return_value = {"width": 10, "height": 10,
+                                               "detections": [],
+                                               "recognition_events": []}
+        released = threading.Event()
+        release_browser = self.runtime.release_browser
+        self.runtime.release_browser = lambda lease: (
+            release_browser(lease), released.set(),
+        )
+        with patch.object(camera_routes, "BrowserCameraSession",
+                          return_value=instance), patch.object(
+            management, "get_repository", return_value=self.repository,
+        ), patch.object(management, "get_runtime", return_value=self.runtime), \
+                patch.object(management, "_runtime", self.runtime), TestClient(app) as client:
+            with client.websocket_connect(
+                f"/api/yolo/camera/ws?camera_id={profile['id']}"
+            ) as websocket:
+                websocket.send_bytes(b"jpeg")
+                self.assertEqual(websocket.receive_json(), {
+                    "width": 10, "height": 10, "detections": [],
+                    "recognition_events": [],
+                })
+                self.assertEqual(list(self.runtime.browser_leases.values()),
+                                 [str(profile["id"])])
+            self.assertTrue(released.wait(2), "disconnect should release browser lease")
+            self.assertEqual(self.runtime.browser_leases, {})
+        instance.close.assert_called_once()
+
+    def test_browser_websocket_drains_final_recognition_events_before_close(self):
+        from importlib import import_module
+
+        camera_routes = import_module("camera_control.router")
+        self.addCleanup(lambda: sys.modules.pop("camera_control.router", None))
+        profile = self.add_camera("BROWSER", name="Local")
+        app = FastAPI()
+        app.include_router(camera_routes.router)
+        app.include_router(management.router)
+
+        class FinalizingSession:
+            def __init__(self, event_sink=None):
+                self.event_sink = event_sink
+
+            def process_frame(self, _):
+                return {"width": 2, "height": 3, "detections": [],
+                        "recognition_events": []}
+
+            def close(self):
+                self.event_sink({
+                    "track_id": 7, "status": "matched", "sku": "SKU-FINAL",
+                    "time": "2026-11-29T12:00:00Z",
+                })
+
+        with patch.object(camera_routes, "BrowserCameraSession", FinalizingSession), \
+                patch.object(management, "get_repository", return_value=self.repository), \
+                patch.object(management, "get_runtime", return_value=self.runtime), \
+                patch.object(management, "_runtime", self.runtime), \
+                patch.object(management.camera_manager, "status",
+                             return_value={"status": "stopped"}), TestClient(app) as client:
+            with client.websocket_connect(
+                f"/api/yolo/camera/ws?camera_id={profile['id']}"
+            ) as websocket:
+                websocket.send_bytes(b"jpeg")
+                self.assertEqual(websocket.receive_json()["width"], 2)
+                websocket.send_text('{"type":"stop"}')
+                final_event = websocket.receive_json()
+                self.assertEqual(final_event["recognition_events"][0]["sku"], "SKU-FINAL")
+                self.assertEqual(final_event["recognition_events"][0]["sequence"], 1)
+
     def test_create_validates_and_persists_with_201(self):
         response = self.client.post(
             "/api/yolo/cameras", json={"name": "Browser", "kind": "BROWSER"},
@@ -221,8 +379,6 @@ class ManagementTests(unittest.TestCase):
     def test_invalid_bodies_and_sources_are_fixed_and_redacted(self):
         invalid = [
             {"name": "x", "kind": "FILE"},
-            {"name": "x", "kind": "RTSP",
-             "rtsp_url": "rtsp://user:SECRET@192.168.1.26/live"},
             {"name": "x", "kind": "USB", "usb_index": 9},
             {"name": "x", "kind": "BROWSER", "unexpected": "SECRET"},
         ]
@@ -242,6 +398,52 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.assertEqual(response.json()["detail"],
                          management.INVALID_CONFIGURATION)
+
+    def test_rtsp_validation_failures_have_fixed_specific_details(self):
+        scenarios = [
+            ({"CAMERA_RTSP_ENABLED": "0"},
+             "rtsp://192.168.1.25/live", 409, management.RTSP_DISABLED),
+            ({"CAMERA_CREDENTIAL_KEY": ""},
+             "rtsp://192.168.1.25/live", 503, management.RTSP_KEY_MISSING),
+            ({}, "rtsp://192.168.1.25:99999/live", 422, management.RTSP_URL_INVALID),
+            ({}, "rtsp://192.168.1.25:1935/live", 422,
+             management.RTSP_PORT_NOT_ALLOWLISTED),
+            ({}, "rtsp://camera.example/live", 422, management.RTSP_URL_INVALID),
+            ({}, "rtsp://192.168.1.26/live", 422, management.RTSP_IP_NOT_ALLOWLISTED),
+            ({"CAMERA_RTSP_ALLOWLIST": "hostname.example:554"},
+             "rtsp://192.168.1.25/live", 503, management.INVALID_CAMERA_POLICY),
+        ]
+        for environment, source, status, detail in scenarios:
+            with self.subTest(environment=environment, source=source), patch.dict(
+                os.environ, environment
+            ):
+                response = self.client.post("/api/yolo/cameras", json={
+                    "name": "Remote", "kind": "RTSP",
+                    "rtsp_url": source + "?token=SECRET",
+                })
+                self.assertEqual(response.status_code, status, response.text)
+                self.assertEqual(response.json()["detail"], detail)
+                self.assertNotIn("SECRET", response.text)
+
+        with patch.dict(os.environ, {"CAMERA_RTSP_ENABLED": "0"}):
+            response = self.client.post("/api/yolo/cameras", json={
+                "name": "Remote", "kind": "RTSP", "rtsp_url": "not-a-url",
+            })
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"], management.RTSP_DISABLED)
+
+    def test_local_mediamtx_profile_is_accepted_with_literal_ip_allowlist(self):
+        with patch.dict(os.environ, {
+            "CAMERA_RTSP_ALLOWLIST": "172.30.253.2:8554",
+        }):
+            response = self.client.post("/api/yolo/cameras", json={
+                "name": "Demo RTSP Camera", "kind": "RTSP",
+                "rtsp_url": "rtsp://172.30.253.2:8554/demo",
+            })
+        self.assertEqual(response.status_code, 201, response.text)
+        profile = self.repository.configs[UUID(response.json()["id"])]
+        self.assertEqual(profile.rtsp_host, "172.30.253.2")
+        self.assertEqual(profile.rtsp_port, 8554)
 
     def test_patch_revision_active_and_rtsp_resupply(self):
         row = self.add_camera("USB", name="USB", usb_index=0)
@@ -463,6 +665,24 @@ class ManagementTests(unittest.TestCase):
                 self.assertEqual(response.json()["detail"], management.RTSP_BLOCKED)
                 self.assertNotIn("rtsp://", response.text)
 
+    def test_saved_rtsp_profile_reports_missing_key_on_test(self):
+        row = self.add_camera(
+            "RTSP", name="Remote", rtsp_url="rtsp://192.168.1.25/live",
+        )
+        management._runtime = self.runtime
+        with patch.dict(os.environ, {"CAMERA_CREDENTIAL_KEY": ""}):
+            with patch.object(
+                self.runtime, "test",
+                side_effect=lambda camera_id, config: config.capture_source(
+                    self.policy, self.secrets,
+                ),
+            ):
+                response = self.client.post(
+                    f"/api/yolo/cameras/{row['id']}/test",
+                )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"], management.RTSP_KEY_MISSING)
+
     def test_preview_404_vs_jpeg_with_no_store(self):
         row = self.add_camera("USB", name="USB", usb_index=0)
         identity = row["id"]
@@ -576,12 +796,18 @@ class ManagementTests(unittest.TestCase):
         self.assertIn('<option value="USB">USB камера</option>', response.text)
         self.assertIn('<option value="RTSP">IP камера (RTSP)</option>',
                       response.text)
+        self.assertIn('id="browserDefault"', response.text)
+        self.assertNotIn("SSRF риск", response.text)
+        self.assertNotIn("изходящия мрежов трафик", response.text)
 
         response = self.client.get("/camera-management.js")
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIn("application/javascript", response.headers["content-type"])
         self.assertIn("textContent", response.text)
         self.assertNotIn("innerHTML", response.text)
+        self.assertIn("data.detail", response.text)
+        self.assertIn("browserDefaultButton", response.text)
+        self.assertIn('JSON.stringify({camera_id: null})', response.text)
 
 
 class IngressTests(unittest.TestCase):
@@ -610,6 +836,8 @@ class IngressTests(unittest.TestCase):
             f"/api/yolo/cameras/{camera_id}/test",
             f"/api/yolo/cameras/{camera_id}/status",
             f"/api/yolo/cameras/{camera_id}/preview",
+            f"/api/yolo/cameras/{camera_id}/results",
+            "/api/yolo/cameras/default",
         ]
         for path in added:
             with self.subTest(path=path):

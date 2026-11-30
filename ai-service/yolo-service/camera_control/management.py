@@ -8,6 +8,7 @@ No database connection, runtime directory or owner lock is created at import
 time. The runtime singleton is constructed lazily on the first start/test call.
 """
 
+import fcntl
 import os
 from pathlib import Path
 import threading
@@ -37,6 +38,12 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 NOT_FOUND = "Камерата не е намерена."
 INVALID_CONFIGURATION = "Невалидна конфигурация на камерата."
+RTSP_DISABLED = "RTSP е изключен. Разрешете го само за лични тестове."
+RTSP_KEY_MISSING = "Липсва ключът за криптиране на RTSP адресите на сървъра."
+RTSP_URL_INVALID = "Невалиден RTSP адрес или порт."
+RTSP_PORT_NOT_ALLOWLISTED = "Няма IP адрес в списъка за разрешения за този RTSP порт."
+RTSP_IP_NOT_ALLOWLISTED = "RTSP IP адресът не е разрешен от конфигурацията на сървъра."
+INVALID_CAMERA_POLICY = "Невалидни настройки за разрешените камери на сървъра."
 INVALID_REVISION = "Невалидна ревизия."
 STORAGE_UNAVAILABLE = "Хранилището за камери е недостъпно."
 RUNTIME_UNAVAILABLE = "Средата за камери е недостъпна."
@@ -46,8 +53,7 @@ LEGACY_RUNNING = "Сървърната камера работи. Спрете �
 START_UNAVAILABLE = "Камерата не може да бъде стартирана в момента."
 SOURCE_NOT_ALLOWED = "Камерата не е разрешена от конфигурацията на сървъра."
 RTSP_BLOCKED = (
-    "RTSP камерата е изключена. Разрешете я само за локална разработка и "
-    "тестове след проверка на мрежовата изолация."
+    "RTSP е изключен. Разрешете го само за лични тестове."
 )
 BROWSER_TEST_UNAVAILABLE = "Браузър профил не може да бъде тестван от сървъра."
 NO_PREVIEW = "Няма наличен кадър."
@@ -62,12 +68,14 @@ PUBLIC_FIELDS = (
     "revision",
     "created_at",
     "updated_at",
+    "is_default",
 )
 
 _runtime = None
 _runtime_lock = threading.Lock()
 
 router = APIRouter()
+router.add_event_handler("shutdown", lambda: shutdown_runtime())
 
 
 def get_repository() -> CameraRepository:
@@ -91,16 +99,54 @@ def get_runtime() -> CameraRuntime:
     return _runtime
 
 
+def shutdown_runtime() -> None:
+    """Stop managed sessions and release the process owner lock on app shutdown."""
+    global _runtime
+    with _runtime_lock:
+        runtime = _runtime
+    if runtime is None:
+        return
+    close = getattr(runtime, "close", None)
+    if callable(close):
+        close()
+    with _runtime_lock:
+        if _runtime is runtime:
+            _runtime = None
+
+
 def managed_active() -> bool:
-    """Report whether this process has any managed reservation (start or test)."""
+    """Report any managed server reservation or active browser lease."""
     runtime = _runtime
     if runtime is None:
-        return False
+        return _managed_owner_locked()
     try:
-        return bool(runtime.sessions)
+        return bool(runtime.sessions or runtime.browser_leases)
     except Exception:
         # Fail closed: an unreadable runtime must not permit a second owner.
         return True
+
+
+def _managed_owner_locked() -> bool:
+    """Fail closed when another API process owns the shared runtime lock."""
+    root = os.getenv("CAMERA_RUNTIME_DIR") or str(SERVICE_DIR / "camera-runtime")
+    try:
+        descriptor = os.open(
+            Path(root) / "owner.lock",
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+        )
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        return False
+    finally:
+        os.close(descriptor)
 
 
 def _policy_and_secrets():
@@ -123,6 +169,7 @@ def _public(row: dict) -> dict:
     """Whitelist public columns; never pass ciphertext or driver fields through."""
     item = {key: row.get(key) for key in PUBLIC_FIELDS}
     item["id"] = str(item["id"])
+    item["is_default"] = bool(item["is_default"])
     for key in ("created_at", "updated_at"):
         value = item[key]
         if hasattr(value, "isoformat"):
@@ -151,12 +198,30 @@ async def _json_object(request: Request) -> dict:
 def _prepare(payload: dict) -> CameraConfiguration:
     try:
         policy, secrets = _policy_and_secrets()
-    except CameraConfigurationError:
-        raise HTTPException(status_code=503, detail=RUNTIME_UNAVAILABLE) from None
+    except CameraConfigurationError as error:
+        detail = (INVALID_CAMERA_POLICY
+                  if str(error) == "Invalid camera policy configuration"
+                  else RUNTIME_UNAVAILABLE)
+        raise HTTPException(status_code=503, detail=detail) from None
     try:
         return CameraConfiguration.prepare(payload, policy, secrets)
-    except CameraConfigurationError:
-        raise HTTPException(status_code=422, detail=INVALID_CONFIGURATION) from None
+    except CameraConfigurationError as error:
+        status, detail = _configuration_failure(error, default=(422, INVALID_CONFIGURATION))
+        raise HTTPException(status_code=status, detail=detail) from None
+
+
+def _configuration_failure(error, default=(409, SOURCE_NOT_ALLOWED)):
+    """Map known internal causes to fixed public text; never expose exception data."""
+    messages = {
+        "RTSP is disabled": (409, RTSP_DISABLED),
+        "Camera credential key is unavailable": (503, RTSP_KEY_MISSING),
+        "Invalid RTSP URL or port": (422, RTSP_URL_INVALID),
+        "No RTSP IP allowlist is configured for this port":
+            (422, RTSP_PORT_NOT_ALLOWLISTED),
+        "RTSP IP endpoint is not allowlisted": (422, RTSP_IP_NOT_ALLOWLISTED),
+        "Invalid camera policy configuration": (503, INVALID_CAMERA_POLICY),
+    }
+    return messages.get(str(error), default)
 
 
 def _load(camera_id: UUID) -> CameraConfiguration:
@@ -172,7 +237,7 @@ def _load(camera_id: UUID) -> CameraConfiguration:
 def _is_active(camera_id: str) -> bool:
     runtime = _runtime
     if runtime is None:
-        return False
+        return _managed_owner_locked()
     try:
         return runtime.status(camera_id).get("status") != "stopped"
     except Exception:
@@ -202,15 +267,38 @@ def _reject_legacy_running() -> None:
         raise HTTPException(status_code=409, detail=LEGACY_RUNNING)
 
 
+def _reject_any_active() -> None:
+    """Default selection is global, so reject while any capture owns capacity."""
+    if managed_active():
+        raise HTTPException(status_code=409, detail=ACTIVE_CONFLICT)
+    _reject_legacy_running()
+
+
 def _runtime_or_unavailable() -> CameraRuntime:
     try:
         return get_runtime()
-    except CameraConfigurationError:
-        raise HTTPException(status_code=503, detail=RUNTIME_UNAVAILABLE) from None
+    except CameraConfigurationError as error:
+        status, detail = _configuration_failure(
+            error, default=(503, RUNTIME_UNAVAILABLE),
+        )
+        raise HTTPException(status_code=status, detail=detail) from None
     except CameraRuntimeError:
         raise HTTPException(status_code=503, detail=RUNTIME_UNAVAILABLE) from None
     except Exception:
         raise HTTPException(status_code=503, detail=RUNTIME_UNAVAILABLE) from None
+
+
+def acquire_browser_lease(camera_id: str, lease_id: str) -> CameraRuntime:
+    """Serialize legacy checks and browser ownership without blocking ASGI."""
+    with capacity_lock:
+        _reject_legacy_running()
+        if camera_id != "legacy-browser":
+            config = _load(UUID(camera_id))
+            if config.kind != "BROWSER":
+                raise HTTPException(status_code=409, detail=BROWSER_TEST_UNAVAILABLE)
+        runtime = _runtime_or_unavailable()
+        runtime.acquire_browser(camera_id, lease_id)
+        return runtime
 
 
 @router.get("/camera-management", include_in_schema=False)
@@ -248,6 +336,38 @@ def list_cameras():
         item["status"] = state
         result.append(item)
     return result
+
+
+@router.get("/api/yolo/cameras/default", include_in_schema=False)
+def get_default_camera():
+    try:
+        identity = get_repository().default_id()
+    except CameraStorageError:
+        raise HTTPException(status_code=503, detail=STORAGE_UNAVAILABLE) from None
+    return {"camera_id": str(identity) if identity else None}
+
+
+@router.post("/api/yolo/cameras/default", include_in_schema=False)
+async def set_default_camera(request: Request):
+    payload = await _json_object(request)
+    value = payload.get("camera_id")
+    if value is not None and not isinstance(value, str):
+        raise HTTPException(status_code=422, detail=INVALID_CONFIGURATION)
+    identity = _camera_id(value) if value is not None else None
+    with capacity_lock:
+        _reject_any_active()
+        repository = get_repository()
+        try:
+            if identity is not None:
+                row = repository.get(identity)
+                if row is None:
+                    raise HTTPException(status_code=404, detail=NOT_FOUND)
+            saved = repository.set_default(identity)
+        except CameraConflict:
+            raise HTTPException(status_code=409, detail=REVISION_CONFLICT) from None
+        except CameraStorageError:
+            raise HTTPException(status_code=503, detail=STORAGE_UNAVAILABLE) from None
+    return {"camera_id": str(saved) if saved else None}
 
 
 @router.post("/api/yolo/cameras", status_code=201, include_in_schema=False)
@@ -312,8 +432,9 @@ def start_camera(camera_id: str):
         runtime = _runtime_or_unavailable()
         try:
             return runtime.start(str(identity), config)
-        except CameraConfigurationError:
-            raise HTTPException(status_code=409, detail=SOURCE_NOT_ALLOWED) from None
+        except CameraConfigurationError as error:
+            status, detail = _configuration_failure(error)
+            raise HTTPException(status_code=status, detail=detail) from None
         except CameraRuntimeError:
             raise HTTPException(status_code=409, detail=START_UNAVAILABLE) from None
 
@@ -344,8 +465,9 @@ def test_camera(camera_id: str):
         runtime = _runtime_or_unavailable()
         try:
             return runtime.test(str(identity), config)
-        except CameraConfigurationError:
-            raise HTTPException(status_code=409, detail=SOURCE_NOT_ALLOWED) from None
+        except CameraConfigurationError as error:
+            status, detail = _configuration_failure(error)
+            raise HTTPException(status_code=status, detail=detail) from None
         except CameraRuntimeError:
             raise HTTPException(status_code=409, detail=START_UNAVAILABLE) from None
 
@@ -354,7 +476,7 @@ def test_camera(camera_id: str):
 def camera_status(camera_id: str):
     identity = _camera_id(camera_id)
     config = _load(identity)
-    if config.kind == "BROWSER" or _runtime is None:
+    if _runtime is None:
         return {"status": "stopped"}
     try:
         return _runtime.status(str(identity))
@@ -366,7 +488,7 @@ def camera_status(camera_id: str):
 def camera_preview(camera_id: str):
     identity = _camera_id(camera_id)
     config = _load(identity)
-    if config.kind != "USB" or _runtime is None:
+    if config.kind not in ("USB", "RTSP") or _runtime is None:
         raise HTTPException(status_code=404, detail=NO_PREVIEW)
     try:
         image = _runtime.preview(str(identity))

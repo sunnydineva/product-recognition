@@ -12,11 +12,11 @@ RTSP_READ_ATTEMPTS = 3
 
 
 def pinned_rtsp_source(source, policy, resolver=None):
-    """Validate and normalize an allowlisted literal IP endpoint.
+    """Normalize an exact allowlisted literal endpoint for the capture worker.
 
-    Literal IP URLs intentionally avoid DNS rebinding. ``resolver`` remains an
-    optional compatibility seam for offline callers; RTSP hostnames are rejected.
-    OpenCV/FFmpeg may follow server redirects, which this function cannot constrain.
+    The resolver argument remains as a compatibility seam but is intentionally
+    unused: RTSP hostnames are not accepted or resolved.
+    OpenCV/FFmpeg may follow server redirects, which cannot be constrained here.
     """
     policy.require_rtsp_enabled()
     host, port = policy.check_rtsp(source)

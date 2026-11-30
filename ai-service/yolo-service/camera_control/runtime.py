@@ -13,6 +13,7 @@ import threading
 from uuid import uuid4
 
 from camera_control.configuration import CameraPolicy, CameraSecrets
+from camera_control.results import ResultStore
 
 
 class CameraRuntimeError(RuntimeError):
@@ -49,6 +50,8 @@ class CameraRuntime:
         self.process_factory = process_factory or subprocess.Popen
         self.lock = threading.Lock()
         self.sessions = {}
+        self.browser_leases = {}
+        self.completed_results = {}
         self.closed = False
 
     def _reserve(self, camera_id, config, mode):
@@ -61,17 +64,23 @@ class CameraRuntime:
                 raise CameraRuntimeError("Camera runtime is closed")
             if camera_id in self.sessions or any(s.source_key == key for s in self.sessions.values()):
                 raise CameraRuntimeError("Camera source is busy")
-            if len(self.sessions) >= self.policy.active_limit:
+            if len(self.sessions) + len(self.browser_leases) >= self.policy.active_limit:
                 raise CameraRuntimeError("Camera capacity reached")
             directory = Path(tempfile.mkdtemp(prefix="session-", dir=self.root))
-            session = Session(camera_id, uuid4().hex, key, directory, mode=mode)
+            session = Session(
+                camera_id, uuid4().hex, key, directory, mode=mode,
+            )
             self.sessions[camera_id] = session
+            self.completed_results.pop(camera_id, None)
             return session, source
 
     def _spawn(self, session, source):
         module = "probe_worker" if session.mode == "test" else "session_worker"
-        payload = json.dumps({"source": source, "directory": str(session.directory),
-                              "parent_pid": os.getpid()}).encode()
+        payload = json.dumps({
+            "source": source,
+            "directory": str(session.directory),
+            "parent_pid": os.getpid(),
+        }).encode()
         if len(payload) > 8192:
             raise CameraRuntimeError("Camera configuration is too large")
         # A regular anonymous file avoids blocking stdin writes if the child hangs.
@@ -126,7 +135,7 @@ class CameraRuntime:
                 raise CameraRuntimeError("Camera worker could not be started") from None
         return {"status": "starting", "session_id": session.token}
 
-    def test(self, camera_id, config, timeout=5):
+    def test(self, camera_id, config, timeout=20):
         if not 0 < timeout <= 30:
             raise CameraRuntimeError("Invalid probe deadline")
         session, source = self._reserve(camera_id, config, "test")
@@ -161,12 +170,21 @@ class CameraRuntime:
             finalized = (session.directory / "finalized").exists()
             failed = (forced or session.process is None or session.process.returncode != 0
                       or (session.mode == "start" and not finalized))
+            if session.mode == "start":
+                with self.lock:
+                    self.completed_results[camera_id] = ResultStore.read_directory(
+                        session.directory,
+                    )
+                    while len(self.completed_results) > 32:
+                        self.completed_results.pop(next(iter(self.completed_results)))
             self._release(session)
             return {"status": "failed" if failed else "stopped",
                     "finalized": finalized and not failed, "forced": forced}
 
     def status(self, camera_id):
         with self.lock:
+            if any(owner == camera_id for owner in self.browser_leases.values()):
+                return {"status": "running", "source": "browser"}
             session = self.sessions.get(camera_id)
             if session is None:
                 return {"status": "stopped"}
@@ -187,10 +205,47 @@ class CameraRuntime:
             except OSError:
                 return None
 
+    def acquire_browser(self, camera_id, lease_id):
+        with self.lock:
+            if self.closed:
+                raise CameraRuntimeError("Camera runtime is closed")
+            if (lease_id in self.browser_leases or camera_id in self.sessions
+                    or camera_id in self.browser_leases.values()):
+                raise CameraRuntimeError("Camera source is busy")
+            if len(self.sessions) + len(self.browser_leases) >= self.policy.active_limit:
+                raise CameraRuntimeError("Camera capacity reached")
+            self.browser_leases[lease_id] = camera_id
+
+    def release_browser(self, lease_id):
+        with self.lock:
+            self.browser_leases.pop(lease_id, None)
+
+    def results(self, camera_id, after=None):
+        with self.lock:
+            session = self.sessions.get(camera_id)
+            if session is None or session.mode != "start":
+                snapshot = self.completed_results.get(camera_id)
+                if snapshot is None:
+                    return None
+                state = dict(snapshot)
+                events = state.get("recognition_events", [])
+                oldest = events[0].get("sequence", 0) if events else state.get("sequence", 0) + 1
+                state["recognition_events"] = (
+                    events if after is None else [
+                        item for item in events
+                        if isinstance(item, dict) and item.get("sequence", 0) > after
+                    ]
+                )
+                state["gap"] = after is not None and after < oldest - 1
+                return state
+            directory = session.directory
+        return ResultStore.read_directory(directory, after)
+
     def close(self):
         with self.lock:
             self.closed = True
             cameras = list(self.sessions)
+            self.browser_leases.clear()
         for camera_id in cameras:
             self.stop(camera_id)
         fcntl.flock(self.owner, fcntl.LOCK_UN)
