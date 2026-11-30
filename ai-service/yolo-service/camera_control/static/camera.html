@@ -60,20 +60,13 @@
             display: block;
         }
 
-        .page-subtitle {
-            margin: -2px 0 14px;
-            color: #43566d;
-            font-size: .95rem;
-            line-height: 1.5;
-        }
-
-
         h2 {
             font-size: 1.15rem;
             margin: 12px 0;
         }
 
         section {
+            width: 100%;
             background: white;
             padding: 14px;
             border-radius: 10px;
@@ -85,6 +78,7 @@
             width: 100%;
             margin: 0 auto;
             padding: 0;
+            min-height: clamp(140px, 46dvh, 440px);
             background: #101820;
             border-radius: 10px;
             overflow: hidden;
@@ -99,6 +93,20 @@
             border-radius: 10px;
         }
 
+        #managedPreview {
+            display: block;
+            width: 100%;
+            height: clamp(140px, 46dvh, 440px);
+            object-fit: contain;
+            background: #101820;
+            border-radius: 10px;
+        }
+
+        video[hidden],
+        #managedPreview[hidden] {
+            display: none !important;
+        }
+
         .camera-container canvas {
             position: absolute;
             inset: 0;
@@ -110,7 +118,13 @@
         .actions {
             display: flex;
             gap: 8px;
-            margin-top: 10px;
+            width: 100%;
+            padding: 8px 0 max(8px, env(safe-area-inset-bottom));
+        }
+
+        .actions > button {
+            flex: 1;
+            min-width: 0;
         }
 
         button {
@@ -177,24 +191,6 @@
             background: #fde4e4;
         }
 
-        .hint {
-            font-size: .9rem;
-            color: #43566d;
-            line-height: 1.5;
-        }
-
-        summary {
-            padding: 12px 0;
-            cursor: pointer;
-            color: #155b9d;
-        }
-
-        details p {
-            font-size: .9rem;
-            color: #43566d;
-            line-height: 1.5;
-        }
-
         :focus-visible {
             outline: 3px solid #e1a518;
             outline-offset: 2px;
@@ -226,14 +222,6 @@
             border-bottom-color: #155b9d;
         }
 
-        .app-nav summary {
-            padding: 4px 2px;
-        }
-
-        .app-nav details a {
-            margin-right: 12px;
-        }
-
         .app-nav [aria-current="page"] {
             font-weight: 700;
             border-bottom-color: #155b9d;
@@ -259,17 +247,9 @@
     <a href="/camera" aria-current="page">Камера</a>
     <a href="/enroll">Добавяне на продукт</a>
     <a href="/api/inventory/ui/">Наличности</a>
-    <details>
-        <summary>API документация</summary>
-        <a href="/yolo/docs">YOLO API</a>
-        <a href="/recognize/docs">DINOv2 API</a>
-        <a href="/api/inventory/swagger-ui/index.html">Inventory API</a>
-    </details>
     <a href="/camera-management">Управление на камери</a>
 </nav>
 <h1>Разпознаване с камера</h1>
-<p class="page-subtitle">Следене на обекти и показване на резултатите от разпознаване.</p>
-
 
 <div class="camera-container">
     <video
@@ -278,12 +258,13 @@
             muted
             playsinline
     ></video>
+    <img id="managedPreview" alt="" hidden>
 
     <canvas id="overlay"></canvas>
 </div>
 
 <div class="actions">
-    <button id="startCamera" type="button">Стартирай камерата</button>
+    <button id="startCamera" type="button" disabled>Стартирай камерата</button>
     <button id="stopCamera" type="button" class="secondary" disabled>Спри камерата</button>
 </div>
 
@@ -291,15 +272,11 @@
 
 <section aria-labelledby="recognitionHeading">
     <h2 id="recognitionHeading">Разпознати продукти</h2>
-    <p class="hint">Стартирай камерата и покажи продукт. След това го изведи от кадъра —
-        резултатът ще се появи тук. Остави камерата включена, докато изчакваш.</p>
-    <p class="hint">SKU, име, бележка и сходство се показват само при статус
-        „Разпознато“.</p>
     <div class="results-scroll">
-        <table aria-label="Резултати от DINOv2">
+        <table aria-label="Резултати от разпознаването">
             <thead>
             <tr>
-                <th scope="col">Track ID</th>
+                <th scope="col">ID</th>
                 <th scope="col">SKU</th>
                 <th scope="col">Име</th>
                 <th scope="col">Бележка</th>
@@ -315,20 +292,10 @@
             </tbody>
         </table>
     </div>
-    <details>
-        <summary>Технически подробности</summary>
-        <p>„Изпратено“ означава изпратено към DINOv2, не потвърдена Kafka доставка.
-            „Разпознато“ не потвърждава прилагане в inventory.</p>
-        <p>Последните 50 обновени обекта. Изпращат се след изчезване от кадъра.
-            Сходството е оценка за подобие, не вероятност за правилно разпознаване.</p>
-        <p>Резултатите пристигат със следващ обработен кадър. При спиране или прекъсване
-            чакащите резултати не се получават; „Изпратено“ не означава завършено.
-            Нова сесия изчиства таблицата.</p>
-    </details>
 </section>
 <div id="site-footer"></div>
 <script src="/footer.js" defer></script>
 
-<script src="/camera.js?v=14"></script>
+<script src="/camera.js?v=18"></script>
 </body>
 </html>

@@ -8,7 +8,6 @@ const usbFields = document.getElementById("usbFields");
 const usbInput = document.getElementById("usbIndex");
 const rtspFields = document.getElementById("rtspFields");
 const rtspInput = document.getElementById("rtspUrl");
-const kindHint = document.getElementById("kindHint");
 const saveButton = document.getElementById("saveCamera");
 const cancelEdit = document.getElementById("cancelEdit");
 const formMessage = document.getElementById("formMessage");
@@ -17,13 +16,20 @@ const rowsBody = document.getElementById("cameraRows");
 const emptyMessage = document.getElementById("emptyMessage");
 const refreshButton = document.getElementById("refreshCameras");
 
-const state = { editing: null };
+const state = {editing: null};
 const camerasById = new Map();
+// UI-only ID cannot collide with saved UUIDs and must never reach the API.
+const DEVICE_CAMERA = Object.freeze({
+    id: "builtin:device-camera",
+    name: "Камера на устройството",
+    kind: "BROWSER",
+    revision: "—",
+});
 
 const TYPE_LABELS = {
-    BROWSER: "Камера на устройството",
+    BROWSER: "Вградена камера",
     USB: "USB камера",
-    RTSP: "IP камера (RTSP)",
+    RTSP: "IP камера",
 };
 
 const STATUS_LABELS = {
@@ -61,7 +67,7 @@ function sourceLabel(camera) {
     if (camera.kind === "RTSP") {
         return `${camera.rtsp_host ?? ""}:${camera.rtsp_port ?? ""}`;
     }
-    return "Браузър (клиент)";
+    return "Устройство";
 }
 
 async function request(url, options) {
@@ -88,16 +94,6 @@ function syncKindFields() {
     const kind = kindSelect.value;
     usbFields.hidden = kind !== "USB";
     rtspFields.hidden = kind !== "RTSP";
-    if (kind === "USB") {
-        kindHint.textContent =
-            "Индексът трябва да е разрешен в CAMERA_USB_INDICES.";
-    } else if (kind === "RTSP") {
-        kindHint.textContent =
-            "Въведете RTSP адреса на камерата.";
-    } else {
-        kindHint.textContent =
-            "Браузърният профил не отваря сървърна камера. Използвайте /camera.";
-    }
 }
 
 function resetForm() {
@@ -138,22 +134,20 @@ function rowButton(label, action, camera, className) {
     return button;
 }
 
-function renderCameras(cameras) {
+function renderCameras(cameras, defaultId) {
     clearElement(rowsBody);
-    if (!Array.isArray(cameras) || cameras.length === 0) {
-        const row = document.createElement("tr");
-        const cell = document.createElement("td");
-        cell.colSpan = 6;
-        cell.textContent = "Все още няма записани камери.";
-        row.appendChild(cell);
-        rowsBody.appendChild(row);
-        emptyMessage.hidden = true;
-        return;
-    }
+    camerasById.clear();
+    const savedCameras = Array.isArray(cameras)
+        ? cameras.filter(camera => camera && typeof camera === "object" &&
+            camera.id && camera.id !== DEVICE_CAMERA.id)
+        : [];
 
-    emptyMessage.hidden = true;
-    for (const camera of cameras) {
-        if (!camera || typeof camera !== "object" || !camera.id) continue;
+    emptyMessage.hidden = savedCameras.length !== 0;
+    for (const camera of [DEVICE_CAMERA, ...savedCameras]) {
+        camerasById.set(String(camera.id), camera);
+        const builtin = camera === DEVICE_CAMERA;
+        const isDefault = defaultId !== undefined &&
+            defaultId === (builtin ? null : camera.id);
         const row = document.createElement("tr");
 
         const nameCell = document.createElement("td");
@@ -168,58 +162,91 @@ function renderCameras(cameras) {
         sourceCell.textContent = sourceLabel(camera);
         row.appendChild(sourceCell);
 
-        const revisionCell = document.createElement("td");
-        revisionCell.textContent = String(camera.revision ?? "");
-        row.appendChild(revisionCell);
+        const defaultCell = document.createElement("td");
+        defaultCell.textContent = defaultId === undefined
+            ? "Недостъпно" : isDefault ? "Да" : "Не";
+        row.appendChild(defaultCell);
 
         const statusCell = document.createElement("td");
-        statusCell.textContent = statusLabel(camera.status);
-        statusCell.className = camera.status === "running"
+        statusCell.textContent = camera.kind === "BROWSER"
+            ? "Няма данни" : statusLabel(camera.status);
+        statusCell.className = camera.kind === "BROWSER" ? "" : camera.status === "running"
             ? "status-running"
             : camera.status === "failed" ? "status-failed" : "";
         row.appendChild(statusCell);
-
         const actionsCell = document.createElement("td");
         const actions = document.createElement("div");
         actions.className = "row-actions";
-        actions.appendChild(rowButton("Редакция", "edit", camera));
 
-        if (camera.kind === "USB") {
-            actions.appendChild(rowButton("Старт", "start", camera));
-            actions.appendChild(rowButton("Стоп", "stop", camera));
-            actions.appendChild(rowButton("Тест", "test", camera));
-        } else if (camera.kind === "RTSP") {
-            actions.appendChild(rowButton("Старт", "start", camera));
-            actions.appendChild(rowButton("Стоп", "stop", camera));
-            actions.appendChild(rowButton("Тест", "test", camera));
+        if (!isDefault) {
+            actions.appendChild(
+                rowButton("Направи основна", "set-default", camera, "full-width")
+            );
+        }
+
+        if (!builtin) {
+            actions.appendChild(
+                rowButton("Редакция", "edit", camera, "secondary full-width")
+            );
+        }
+
+        if (camera.kind === "USB" || camera.kind === "RTSP") {
+            actions.appendChild(
+                rowButton("Старт", "start", camera)
+            );
+
+            actions.appendChild(
+                rowButton("Стоп", "stop", camera, "secondary")
+            );
+
+            actions.appendChild(
+                rowButton("Тест", "test", camera, "secondary full-width")
+            );
         } else if (camera.kind === "BROWSER") {
             const link = document.createElement("a");
             link.href = "/camera";
-            link.textContent = "Към /camera";
+            link.textContent = "Към камера";
+            link.className = "full-width";
             actions.appendChild(link);
         }
 
-        actions.appendChild(rowButton("Изтрий", "delete", camera, "danger"));
+        if (!builtin) {
+            actions.appendChild(
+                rowButton("Изтрий", "delete", camera, "danger full-width")
+            );
+        }
+
         actionsCell.appendChild(actions);
         row.appendChild(actionsCell);
+
+
         rowsBody.appendChild(row);
     }
 }
 
 async function loadCameras() {
-    try {
-        const cameras = await request(API, {headers: {"Accept": "application/json"}});
-        camerasById.clear();
-        if (Array.isArray(cameras)) {
-            for (const camera of cameras) {
-                if (camera && camera.id) camerasById.set(String(camera.id), camera);
-            }
-        }
-        renderCameras(cameras);
-        showMessage(listMessage, "");
-    } catch (error) {
-        showMessage(listMessage, error.message, true);
+    renderCameras([]);
+    emptyMessage.hidden = true;
+    showMessage(listMessage, "Зареждане...");
+    const [list, selection] = await Promise.allSettled([
+        request(API, {headers: {"Accept": "application/json"}}),
+        request(`${API}/default`, {headers: {"Accept": "application/json"}}),
+    ]);
+    const errors = [];
+    const cameras = list.status === "fulfilled" && Array.isArray(list.value)
+        ? list.value : null;
+    if (!cameras) errors.push("Списъкът с профили е недостъпен.");
+    let defaultId;
+    if (selection.status === "fulfilled" && selection.value &&
+        (selection.value.camera_id === null ||
+            (typeof selection.value.camera_id === "string" && selection.value.camera_id))) {
+        defaultId = selection.value.camera_id;
+    } else {
+        errors.push("Изборът по подразбиране е недостъпен.");
     }
+    renderCameras(cameras, defaultId);
+    if (!cameras) emptyMessage.hidden = true;
+    showMessage(listMessage, errors.join(" "), errors.length > 0);
 }
 
 async function submitForm(event) {
@@ -278,8 +305,18 @@ async function submitForm(event) {
 }
 
 async function performAction(camera, action) {
+    if (camera === DEVICE_CAMERA && action !== "set-default") return;
     showMessage(listMessage, "");
     try {
+        if (action === "set-default") {
+            await request(`${API}/default`, {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({camera_id: camera === DEVICE_CAMERA ? null : camera.id}),
+            });
+            await loadCameras();
+            return;
+        }
         const result = await request(
             `${API}/${encodeURIComponent(camera.id)}/${action}`,
             {method: "POST"},
@@ -318,12 +355,13 @@ function onRowsClick(event) {
     const camera = camerasById.get(button.dataset.id);
     if (!camera) return;
     const action = button.dataset.action;
+    if (camera === DEVICE_CAMERA && action !== "set-default") return;
     if (action === "edit") {
         startEdit(camera);
     } else if (action === "delete") {
         removeCamera(camera);
     } else {
-        performAction(camera, action);
+        return performAction(camera, action);
     }
 }
 

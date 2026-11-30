@@ -3,6 +3,7 @@ const statusText = document.getElementById("status");
 
 const startCameraButton = document.getElementById("startCamera");
 const stopCameraButton = document.getElementById("stopCamera");
+const managedPreview = document.getElementById("managedPreview");
 
 const overlay = document.getElementById("overlay");
 const overlayContext = overlay.getContext("2d");
@@ -14,12 +15,20 @@ let stream = null;
 let socket = null;
 let cameraRunning = false;
 let frameTimer = null;
-let resultIdleTimer = null;
 let resultDeadlineTimer = null;
 let waitingForResults = false;
+let managedTimer = null;
+let managedObjectUrl = null;
+let activeProfile = null;
+let activeMode = null;
+let eventSequence = 0;
+let browserEventSequence = 0;
+let browserEventGap = false;
+let managedStopping = false;
+let pageLeaving = false;
 
-const RESULT_IDLE_MS = 3000;
 const RESULT_DEADLINE_MS = 120000;
+const BROWSER_DEFAULT = {id: null, kind: "BROWSER"};
 
 // Updates arrive with existing frame responses; never send frames from here.
 const recognitionRows = new Map();
@@ -39,9 +48,8 @@ function clearElement(node) {
 }
 
 function closeSocket() {
-    clearTimeout(resultIdleTimer);
     clearTimeout(resultDeadlineTimer);
-    resultIdleTimer = resultDeadlineTimer = null;
+    resultDeadlineTimer = null;
     waitingForResults = false;
     pendingTracks.clear();
     if (socket) {
@@ -54,17 +62,16 @@ function finishResultWait() {
     const wasWaiting = waitingForResults;
     closeSocket();
     if (wasWaiting && !cameraRunning) {
+        activeMode = null;
+        startCameraButton.disabled = false;
+        stopCameraButton.disabled = true;
         statusText.textContent = "Камерата е спряна.";
     }
 }
 
 function armResultWait() {
-    if (!waitingForResults) return;
-    clearTimeout(resultIdleTimer);
-    resultIdleTimer = null;
-    // Wait for submitted tracks; close shortly after the last terminal event.
-    if (pendingTracks.size === 0) {
-        resultIdleTimer = setTimeout(finishResultWait, RESULT_IDLE_MS);
+    if (waitingForResults && pendingTracks.size > 0) {
+        statusText.textContent = "Изчакване на резултатите…";
     }
 }
 
@@ -126,18 +133,21 @@ function connectTracking() {
     closeSocket();
     recognitionRows.clear();
     renderRecognitionEvents([], true);
+    browserEventSequence = 0;
+    browserEventGap = false;
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
 
-    socket = new WebSocket(
-        `${protocol}//${location.host}/api/yolo/camera/ws`
-    );
+    const endpoint = `${protocol}//${location.host}/api/yolo/camera/ws`;
+    const cameraQuery = activeProfile && activeProfile.id
+        ? `?camera_id=${encodeURIComponent(activeProfile.id)}` : "";
+    socket = new WebSocket(`${endpoint}${cameraQuery}`);
 
     const currentSocket = socket;
 
     currentSocket.addEventListener("open", () => {
         if (!cameraRunning || socket !== currentSocket) return;
 
-        statusText.textContent = "Камерата работи. YOLO е свързан.";
+        statusText.textContent = "Камерата работи.";
         sendFrame(currentSocket);
     });
 
@@ -148,7 +158,14 @@ function connectTracking() {
             const result = JSON.parse(event.data);
             const events = result.recognition_events;
 
-            console.log("YOLO result:", result);
+            if (result.gap === true) browserEventGap = true;
+            for (const item of Array.isArray(events) ? events : []) {
+                if (!Number.isInteger(item.sequence)) continue;
+                if (browserEventSequence && item.sequence > browserEventSequence + 1) {
+                    browserEventGap = true;
+                }
+                browserEventSequence = Math.max(browserEventSequence, item.sequence);
+            }
 
             if (Array.isArray(events) && events.length) {
                 renderRecognitionEvents(events);
@@ -159,19 +176,20 @@ function connectTracking() {
             if (!cameraRunning) return;
 
             if (result.error) {
-                statusText.textContent = `YOLO error: ${result.error}`;
+                statusText.textContent = "Кадърът не може да бъде обработен.";
             } else if (Array.isArray(result.detections)) {
                 const count = result.detections.length;
 
                 statusText.textContent =
-                    `YOLO обработва кадри. Открити обекти: ${count}`;
+                    `${browserEventGap ? "Липсват резултати. " : ""}` +
+                    `Камерата работи. Открити обекти: ${count}`;
 
                 drawDetections(result);
             }
             // Event-only messages have no detections; keep the frame loop.
         } catch (error) {
             console.error("Tracking response error:", error);
-            statusText.textContent = `Грешка при обработка: ${error.message}`;
+            statusText.textContent = "Кадърът не може да бъде обработен.";
             return;
         }
 
@@ -182,8 +200,10 @@ function connectTracking() {
 
 
     currentSocket.addEventListener("close", () => {
-        if (cameraRunning && socket === currentSocket) {
-            statusText.textContent = "YOLO връзката е прекъсната.";
+        if (waitingForResults && socket === currentSocket) {
+            finishResultWait();
+        } else if (cameraRunning && socket === currentSocket) {
+            statusText.textContent = "Връзката е прекъсната.";
         }
     });
 
@@ -297,6 +317,7 @@ function stopTracking() {
         resultDeadlineTimer = setTimeout(
             finishResultWait, RESULT_DEADLINE_MS
         );
+        socket.send(JSON.stringify({type: "stop"}));
         armResultWait();
     } else {
         closeSocket();
@@ -306,8 +327,6 @@ function stopTracking() {
 // ---------- Camera ----------
 
 async function openCamera() {
-    stopCamera();
-
     if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error(
             "Браузърът не поддържа камера или страницата не е отворена през HTTPS."
@@ -320,52 +339,135 @@ async function openCamera() {
         },
         audio: false
     });
+    if (pageLeaving) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+        return;
+    }
 
     camera.srcObject = stream;
     await camera.play();
+    camera.hidden = false;
+    managedPreview.hidden = true;
 
     startCameraButton.disabled = true;
     stopCameraButton.disabled = false;
 
     cameraRunning = true;
-    statusText.textContent = "Свързване с YOLO...";
+    activeMode = "browser";
+    statusText.textContent = "Камерата се стартира…";
 
     connectTracking();
 }
 
-function stopCamera() {
-    stopTracking();
+async function stopCamera() {
+    const stoppingProfile = activeProfile;
+    const stoppingMode = activeMode;
+    if (stoppingMode === "server" && stoppingProfile) {
+        managedStopping = true;
+        if (managedTimer !== null) {
+            clearTimeout(managedTimer);
+            managedTimer = null;
+        }
+        statusText.textContent = "Камерата се спира…";
+        if (pageLeaving) {
+            fetch(`/api/yolo/cameras/${encodeURIComponent(stoppingProfile.id)}/stop`, {
+                method: "POST", keepalive: true,
+            }).catch(() => {});
+        } else {
+            let stopResult = null;
+            try {
+                const response = await fetch(
+                    `/api/yolo/cameras/${encodeURIComponent(stoppingProfile.id)}/stop`,
+                    {method: "POST"},
+                );
+                stopResult = await response.json().catch(() => null);
+                const finalResponse = await fetch(
+                    `/api/yolo/cameras/${encodeURIComponent(stoppingProfile.id)}` +
+                    `/results?after=${eventSequence}`,
+                    {cache: "no-store"},
+                );
+                if (finalResponse.ok) consumeManagedResults(await finalResponse.json());
+            } catch {
+                stopResult = {status: "failed"};
+            }
+            statusText.textContent = stopResult?.status === "failed"
+                ? "Камерата не се спря коректно."
+                : "Камерата е спряна.";
+        }
+        cameraRunning = false;
+        activeMode = null;
+        managedStopping = false;
+        startCameraButton.disabled = false;
+        stopCameraButton.disabled = true;
+        managedPreview.hidden = true;
+        camera.hidden = true;
+        if (managedObjectUrl) {
+            URL.revokeObjectURL(managedObjectUrl);
+            managedObjectUrl = null;
+        }
+        return;
+    }
 
+    stopTracking();
     if (stream) {
         stream.getTracks().forEach(track => track.stop());
         stream = null;
     }
 
     camera.srcObject = null;
+    camera.hidden = activeProfile ? activeProfile.kind !== "BROWSER" : false;
+    managedPreview.hidden = true;
+    if (managedTimer !== null) {
+        clearTimeout(managedTimer);
+        managedTimer = null;
+    }
+    if (managedObjectUrl) {
+        URL.revokeObjectURL(managedObjectUrl);
+        managedObjectUrl = null;
+    }
 
-    startCameraButton.disabled = false;
+    startCameraButton.disabled = waitingForResults;
     stopCameraButton.disabled = true;
 
-    statusText.textContent = waitingForResults
-        ? "Камерата е спряна. Изчакване на последни резултати…"
-        : "Камерата е спряна.";
+    if (!waitingForResults) {
+        activeMode = null;
+        statusText.textContent = "Камерата е спряна.";
+    }
 }
 
 // ---------- Actions ----------
 
 async function handleStartCamera() {
+    const profile = activeProfile;
+    if (!profile) {
+        statusText.textContent = "Няма избрана камера.";
+        return;
+    }
     startCameraButton.disabled = true;
     statusText.textContent = "Отваряне на камерата...";
+    activeProfile = profile;
+    eventSequence = 0;
+    recognitionRows.clear();
+    renderRecognitionEvents([], true);
 
     try {
-        await openCamera();
+        if (profile.kind === "BROWSER") {
+            await openCamera();
+        } else {
+            await openManagedCamera(profile);
+        }
     } catch (error) {
         console.error("Camera error:", error);
 
         stopCamera();
-
-        statusText.textContent =
-            `Грешка: ${error.name} - ${error.message}`;
+        if (error.name === "NotAllowedError" || error.name === "PermissionDeniedError") {
+            statusText.textContent = "Разреши достъп до камерата в браузъра.";
+        } else if (error.name === "NotFoundError" || error.name === "DevicesNotFoundError") {
+            statusText.textContent = "Не е намерена камера на това устройство.";
+        } else {
+            statusText.textContent = error.message || "Камерата не може да се стартира.";
+        }
     }
 }
 
@@ -373,12 +475,155 @@ function handleStopCamera() {
     stopCamera();
 }
 
+async function openManagedCamera(profile) {
+    camera.hidden = true;
+    managedPreview.hidden = false;
+    const response = await fetch(
+        `/api/yolo/cameras/${encodeURIComponent(profile.id)}/start`,
+        {method: "POST"},
+    );
+    if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail || "Сървърната камера не може да бъде стартирана.");
+    }
+    if (pageLeaving) {
+        await fetch(`/api/yolo/cameras/${encodeURIComponent(profile.id)}/stop`, {
+            method: "POST", keepalive: true,
+        }).catch(() => {});
+        return;
+    }
+    activeMode = "server";
+    cameraRunning = true;
+    stopCameraButton.disabled = false;
+    statusText.textContent = "Камерата се стартира…";
+    managedStopping = false;
+    const poll = async () => {
+        if (!cameraRunning || activeMode !== "server" || managedStopping) return;
+        try {
+            const [imageResponse, resultResponse, statusResponse] = await Promise.all([
+                fetch(`/api/yolo/cameras/${encodeURIComponent(profile.id)}/preview`,
+                    {cache: "no-store"}),
+                fetch(`/api/yolo/cameras/${encodeURIComponent(profile.id)}/results?after=${eventSequence}`,
+                    {cache: "no-store"}),
+                fetch(`/api/yolo/cameras/${encodeURIComponent(profile.id)}/status`,
+                    {cache: "no-store"}),
+            ]);
+            if (imageResponse.ok) {
+                const blob = await imageResponse.blob();
+                const nextUrl = URL.createObjectURL(blob);
+                managedPreview.src = nextUrl;
+                if (managedObjectUrl) URL.revokeObjectURL(managedObjectUrl);
+                managedObjectUrl = nextUrl;
+            }
+            if (resultResponse.ok) {
+                const result = await resultResponse.json();
+                consumeManagedResults(result);
+                const hasGap = result.gap === true;
+                if (result.width && result.height) {
+                    statusText.textContent =
+                        `${hasGap ? "Липсват резултати. " : ""}` +
+                        `Камерата работи. Открити обекти: ${result.detections.length}`;
+                } else if (hasGap) {
+                    statusText.textContent = "Липсват резултати.";
+                }
+            } else if (imageResponse.status === 404) {
+                statusText.textContent = "Свързване…";
+            }
+            if (statusResponse.ok) {
+                const current = await statusResponse.json();
+                if (current.status === "failed" || current.status === "stopped") {
+                    const stopResponse = await fetch(
+                        `/api/yolo/cameras/${encodeURIComponent(profile.id)}/stop`,
+                        {method: "POST"},
+                    );
+                    if (stopResponse.ok) {
+                        const finalResponse = await fetch(
+                            `/api/yolo/cameras/${encodeURIComponent(profile.id)}` +
+                            `/results?after=${eventSequence}`,
+                            {cache: "no-store"},
+                        );
+                        if (finalResponse.ok) {
+                            consumeManagedResults(await finalResponse.json());
+                        }
+                    }
+                    cameraRunning = false;
+                    activeMode = null;
+                    startCameraButton.disabled = false;
+                    stopCameraButton.disabled = true;
+                    managedPreview.hidden = true;
+                    camera.hidden = true;
+                    if (managedObjectUrl) {
+                        URL.revokeObjectURL(managedObjectUrl);
+                        managedObjectUrl = null;
+                    }
+                    statusText.textContent = current.status === "failed"
+                        ? (profile.kind === "RTSP" ? "Не излъчва." : "Камерата спря с грешка.")
+                        : "Камерата е спряна.";
+                    return;
+                }
+            }
+        } catch (error) {
+            statusText.textContent = "Връзката е прекъсната.";
+        }
+        if (cameraRunning && activeMode === "server" && !managedStopping) {
+            managedTimer = setTimeout(poll, 500);
+        }
+    };
+    await poll();
+}
+
+function consumeManagedResults(result) {
+    const events = Array.isArray(result.recognition_events)
+        ? result.recognition_events : [];
+    for (const event of events) {
+        if (Number.isInteger(event.sequence)) {
+            eventSequence = Math.max(eventSequence, event.sequence);
+        }
+    }
+    renderRecognitionEvents(events);
+    drawDetections(result);
+    if (result.gap === true) statusText.textContent = "Липсват резултати.";
+}
+
 // ---------- Events ----------
 
 startCameraButton.addEventListener("click", handleStartCamera);
 stopCameraButton.addEventListener("click", handleStopCamera);
 
+async function loadDefaultSource() {
+    try {
+        const defaultResponse = await fetch(
+            "/api/yolo/cameras/default", {cache: "no-store"},
+        );
+        if (!defaultResponse.ok) throw new Error();
+        const selection = await defaultResponse.json();
+        if (!selection.camera_id) {
+            activeProfile = BROWSER_DEFAULT;
+        } else {
+            const profilesResponse = await fetch(
+                "/api/yolo/cameras", {cache: "no-store"},
+            );
+            if (!profilesResponse.ok) throw new Error();
+            const profiles = await profilesResponse.json();
+            activeProfile = profiles.find(
+                item => item.id === selection.camera_id,
+            ) || null;
+            if (!activeProfile) throw new Error();
+        }
+        camera.hidden = activeProfile.kind !== "BROWSER";
+        managedPreview.hidden = true;
+        startCameraButton.disabled = false;
+    } catch {
+        activeProfile = null;
+        statusText.textContent = "Няма избрана камера.";
+        startCameraButton.disabled = true;
+    }
+}
+
 window.addEventListener("pagehide", () => {
+    pageLeaving = true;
     stopCamera();
     closeSocket();
 });
+
+loadDefaultSource();
