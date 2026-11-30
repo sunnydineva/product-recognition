@@ -3,7 +3,7 @@
 import ipaddress
 import os
 from dataclasses import dataclass, field
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -152,9 +152,30 @@ class CameraConfiguration:
     @classmethod
     def prepare(cls, values: dict, policy: CameraPolicy, secrets: CameraSecrets):
         """Validate a full replacement. RTSP edits must resupply the source URL."""
-        allowed = {"name", "kind", "usb_index", "rtsp_url"}
-        if not isinstance(values, dict) or set(values) - allowed:
+        aliases = {
+            "username": "rtsp_username",
+            "user": "rtsp_username",
+            "rtsp_user": "rtsp_username",
+            "password": "rtsp_password",
+            "pass": "rtsp_password",
+            "rtsp_pass": "rtsp_password",
+            "clear_credentials": "rtsp_clear_credentials",
+            "remove_credentials": "rtsp_clear_credentials",
+            "clear_rtsp_credentials": "rtsp_clear_credentials",
+            "rtsp_clear_auth": "rtsp_clear_credentials",
+        }
+        if not isinstance(values, dict):
             raise CameraConfigurationError("Unknown camera configuration fields")
+        normalized = {}
+        for key, value in values.items():
+            normalized[aliases.get(key, key)] = value
+        allowed = {
+            "name", "kind", "usb_index", "rtsp_url",
+            "rtsp_username", "rtsp_password", "rtsp_clear_credentials",
+        }
+        if set(normalized) - allowed:
+            raise CameraConfigurationError("Unknown camera configuration fields")
+        values = normalized
         name, kind = values.get("name"), values.get("kind")
         if (
             not isinstance(name, str) or not 1 <= len(name.strip()) <= 120
@@ -164,8 +185,13 @@ class CameraConfiguration:
         if kind not in ("BROWSER", "USB", "RTSP"):
             raise CameraConfigurationError("Invalid camera type")
         usb, source = values.get("usb_index"), values.get("rtsp_url")
+        clear_credentials = values.get("rtsp_clear_credentials", False)
+        if clear_credentials not in (False, True):
+            raise CameraConfigurationError("Invalid camera configuration fields")
         if kind == "BROWSER":
             if usb is not None or source is not None:
+                raise CameraConfigurationError("Browser profiles cannot have a server source")
+            if values.get("rtsp_username") is not None or values.get("rtsp_password") is not None:
                 raise CameraConfigurationError("Browser profiles cannot have a server source")
             return cls(name.strip(), kind)
         if kind == "USB":
@@ -175,10 +201,52 @@ class CameraConfiguration:
             return cls(name.strip(), kind, usb_index=usb)
         if usb is not None:
             raise CameraConfigurationError("RTSP cameras cannot have a USB index")
+        if not isinstance(source, str):
+            raise CameraConfigurationError("Invalid RTSP source")
         policy.require_rtsp_enabled()
         host, port = policy.check_rtsp(source)
+
+        def _clean_secret(value, field_name):
+            if value is None:
+                return None
+            if not isinstance(value, str):
+                raise CameraConfigurationError("Invalid camera configuration fields")
+            if any(ord(character) < 32 or ord(character) == 127 for character in value):
+                raise CameraConfigurationError("Invalid camera configuration fields")
+            if len(value) > 256:
+                raise CameraConfigurationError("Invalid camera configuration fields")
+            return value if value != "" else None
+
+        username = _clean_secret(values.get("rtsp_username"), "rtsp_username")
+        password = _clean_secret(values.get("rtsp_password"), "rtsp_password")
+        if clear_credentials:
+            username = password = None
+        elif values.get("rtsp_username") is None and values.get("rtsp_password") is None:
+            # Preserve credentials already embedded in the supplied RTSP URL.
+            parsed_existing = urlsplit(source)
+            if "@" in parsed_existing.netloc:
+                userinfo = parsed_existing.netloc.rsplit("@", 1)[0]
+                if ":" in userinfo:
+                    old_username, old_password = userinfo.split(":", 1)
+                else:
+                    old_username, old_password = userinfo, None
+                username = unquote(old_username) if old_username else None
+                password = unquote(old_password) if old_password is not None else None
+
+        parsed = urlsplit(source)
+        netloc = parsed.netloc.rsplit("@", 1)[-1] if "@" in parsed.netloc else parsed.netloc
+        if username is not None or password is not None:
+            user_info = quote(username or "", safe="")
+            if password is not None:
+                user_info += ":" + quote(password, safe="")
+            netloc = user_info + "@" + netloc
+        final_source = urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, ""))
+        # Revalidate the operator policy against the normalized endpoint.
+        final_host, final_port = policy.check_rtsp(final_source)
+        if (final_host, final_port) != (host, port):
+            raise CameraConfigurationError("Invalid RTSP URL or port")
         return cls(name.strip(), kind, rtsp_host=host, rtsp_port=port,
-                   source_ciphertext=secrets.encrypt(source))
+                   source_ciphertext=secrets.encrypt(final_source))
 
     def capture_source(self, policy: CameraPolicy, secrets: CameraSecrets) -> int | str:
         """Recheck operator policy on use, not just when configuration was saved."""

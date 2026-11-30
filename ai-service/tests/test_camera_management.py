@@ -376,6 +376,56 @@ class ManagementTests(unittest.TestCase):
         self.assertIsNotNone(stored.source_ciphertext)
         self.assertNotIn("SECRET", stored.source_ciphertext)
 
+    def test_rtsp_credentials_are_encrypted_and_not_returned(self):
+        response = self.client.post("/api/yolo/cameras", json={
+            "name": "Remote", "kind": "RTSP",
+            "rtsp_url": "rtsp://192.168.1.25/live",
+            "rtsp_username": "user",
+            "rtsp_password": "SECRET",
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertNotIn("SECRET", response.text)
+        self.assertNotIn("rtsp_username", response.text)
+        stored = list(self.repository.configs.values())[-1]
+        source = stored.capture_source(self.policy, self.secrets)
+        self.assertEqual(source, "rtsp://user:SECRET@192.168.1.25/live")
+        self.assertNotIn("SECRET", stored.source_ciphertext)
+
+    def test_patch_empty_password_preserves_existing_credentials(self):
+        row = self.add_camera(
+            "RTSP", name="Remote",
+            rtsp_url="rtsp://user:SECRET@192.168.1.25/live",
+        )
+        response = self.client.patch(
+            f"/api/yolo/cameras/{row['id']}",
+            json={"revision": 1, "name": "Remote 2", "kind": "RTSP",
+                  "rtsp_url": "rtsp://192.168.1.25/new", "rtsp_username": ""},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        stored = self.repository.configs[row["id"]]
+        self.assertEqual(
+            stored.capture_source(self.policy, self.secrets),
+            "rtsp://user:SECRET@192.168.1.25/new",
+        )
+
+    def test_patch_clear_credentials_removes_them(self):
+        row = self.add_camera(
+            "RTSP", name="Remote",
+            rtsp_url="rtsp://user:SECRET@192.168.1.25/live",
+        )
+        response = self.client.patch(
+            f"/api/yolo/cameras/{row['id']}",
+            json={"revision": 1, "name": "Remote 2", "kind": "RTSP",
+                  "rtsp_url": "rtsp://192.168.1.25/new",
+                  "rtsp_clear_credentials": True},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        stored = self.repository.configs[row["id"]]
+        self.assertEqual(
+            stored.capture_source(self.policy, self.secrets),
+            "rtsp://192.168.1.25/new",
+        )
+
     def test_invalid_bodies_and_sources_are_fixed_and_redacted(self):
         invalid = [
             {"name": "x", "kind": "FILE"},
@@ -796,7 +846,7 @@ class ManagementTests(unittest.TestCase):
         self.assertIn('<option value="USB">USB камера</option>', response.text)
         self.assertIn('<option value="RTSP">IP камера (RTSP)</option>',
                       response.text)
-        self.assertIn('id="browserDefault"', response.text)
+        self.assertNotIn('id="browserDefault"', response.text)
         self.assertNotIn("SSRF риск", response.text)
         self.assertNotIn("изходящия мрежов трафик", response.text)
 
@@ -806,8 +856,8 @@ class ManagementTests(unittest.TestCase):
         self.assertIn("textContent", response.text)
         self.assertNotIn("innerHTML", response.text)
         self.assertIn("data.detail", response.text)
-        self.assertIn("browserDefaultButton", response.text)
-        self.assertIn('JSON.stringify({camera_id: null})', response.text)
+        self.assertIn("DEVICE_CAMERA", response.text)
+        self.assertIn('JSON.stringify({camera_id: camera === DEVICE_CAMERA ? null : camera.id})', response.text)
 
 
 class IngressTests(unittest.TestCase):

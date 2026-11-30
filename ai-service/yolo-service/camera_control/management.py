@@ -11,6 +11,7 @@ time. The runtime singleton is constructed lazily on the first start/test call.
 import fcntl
 import os
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 import threading
 from uuid import UUID
 
@@ -381,6 +382,44 @@ async def create_camera(request: Request):
     return _public(row)
 
 
+def _rtsp_credential_keys():
+    return {
+        "username": ("rtsp_username", "username", "user", "rtsp_user"),
+        "password": ("rtsp_password", "password", "pass", "rtsp_pass"),
+        "clear": (
+            "rtsp_clear_credentials", "clear_credentials",
+            "remove_credentials", "clear_rtsp_credentials", "rtsp_clear_auth",
+        ),
+    }
+
+
+def _extract_rtsp_credentials(source: str | None):
+    if not isinstance(source, str) or "@" not in source:
+        return None, None
+    try:
+        parsed = urlsplit(source)
+    except ValueError:
+        return None, None
+    netloc = parsed.netloc
+    if "@" not in netloc:
+        return None, None
+    userinfo = netloc.rsplit("@", 1)[0]
+    if ":" in userinfo:
+        username, password = userinfo.split(":", 1)
+    else:
+        username, password = userinfo, None
+    return (unquote(username) if username else None,
+            unquote(password) if password is not None else None)
+
+
+def _credential_field(payload: dict, names: tuple[str, ...]):
+    for name in names:
+        if name in payload:
+            value = payload[name]
+            return value, True
+    return None, False
+
+
 @router.patch("/api/yolo/cameras/{camera_id}", include_in_schema=False)
 async def replace_camera(camera_id: str, request: Request):
     identity = _camera_id(camera_id)
@@ -388,6 +427,46 @@ async def replace_camera(camera_id: str, request: Request):
     revision = payload.pop("revision", None)
     if type(revision) is not int or revision < 1:
         raise HTTPException(status_code=422, detail=INVALID_REVISION)
+
+    keys = _rtsp_credential_keys()
+    clear_value, clear_present = _credential_field(payload, keys["clear"])
+    clear_credentials = clear_present and clear_value is True
+
+    if payload.get("kind") == "RTSP":
+        old_config = None
+        try:
+            old_config = get_repository().load_configuration(identity)
+        except CameraStorageError:
+            old_config = None
+        if old_config is not None and getattr(old_config, "kind", None) == "RTSP":
+            policy, secrets = _policy_and_secrets()
+            old_source = None
+            try:
+                old_source = old_config.capture_source(policy, secrets)
+            except Exception:
+                old_source = None
+            old_username, old_password = _extract_rtsp_credentials(old_source)
+
+            new_username, username_present = _credential_field(payload, keys["username"])
+            new_password, password_present = _credential_field(payload, keys["password"])
+
+            resolved_username = old_username
+            resolved_password = old_password
+            if clear_credentials:
+                resolved_username = resolved_password = None
+            else:
+                if username_present and isinstance(new_username, str) and new_username != "":
+                    resolved_username = new_username
+                if password_present and isinstance(new_password, str) and new_password != "":
+                    resolved_password = new_password
+
+            if clear_credentials:
+                payload["rtsp_clear_credentials"] = True
+            elif username_present or password_present or old_source is not None:
+                if resolved_username is not None:
+                    payload["rtsp_username"] = resolved_username
+                if resolved_password is not None:
+                    payload["rtsp_password"] = resolved_password
 
     config = _prepare(payload)
     with capacity_lock:

@@ -23,7 +23,7 @@ assert.doesNotMatch(html + js, /kindHint|лични тестове/i);
 assert.match(js, /data\.detail/);
 assert.doesNotMatch(html + js, /browserDefault|setBrowserDefault/);
 assert.match(html, /текущия телефон или\s+компютър/);
-assert.match(html, /camera-management.js\?v=6/);
+assert.match(html, /camera-management.js\?v=7/);
 assert.match(js, /\$\{API\}\/default/);
 assert.match(js, /Направи основна/);
 assert.match(html, /href="\/camera"/);

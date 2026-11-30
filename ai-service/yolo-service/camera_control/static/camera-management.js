@@ -8,6 +8,10 @@ const usbFields = document.getElementById("usbFields");
 const usbInput = document.getElementById("usbIndex");
 const rtspFields = document.getElementById("rtspFields");
 const rtspInput = document.getElementById("rtspUrl");
+const rtspUsernameInput = document.getElementById("rtspUsername");
+const rtspPasswordInput = document.getElementById("rtspPassword");
+const toggleRtspPassword = document.getElementById("toggleRtspPassword");
+const clearRtspCredentials = document.getElementById("clearRtspCredentials");
 const saveButton = document.getElementById("saveCamera");
 const cancelEdit = document.getElementById("cancelEdit");
 const formMessage = document.getElementById("formMessage");
@@ -102,6 +106,11 @@ function resetForm() {
     kindSelect.value = "BROWSER";
     usbInput.value = "";
     rtspInput.value = "";
+    rtspUsernameInput.value = "";
+    rtspPasswordInput.value = "";
+    rtspPasswordInput.type = "password";
+    toggleRtspPassword.textContent = "Покажи";
+    clearRtspCredentials.checked = false;
     syncKindFields();
     cancelEdit.hidden = true;
     saveButton.textContent = "Запази";
@@ -116,6 +125,11 @@ function startEdit(camera) {
     kindSelect.value = camera.kind;
     usbInput.value = camera.usb_index ?? "";
     rtspInput.value = "";
+    rtspUsernameInput.value = "";
+    rtspPasswordInput.value = "";
+    rtspPasswordInput.type = "password";
+    toggleRtspPassword.textContent = "Покажи";
+    clearRtspCredentials.checked = false;
     syncKindFields();
     cancelEdit.hidden = false;
     saveButton.textContent = "Запази промените";
@@ -277,6 +291,13 @@ async function submitForm(event) {
             return;
         }
         payload.rtsp_url = rtspInput.value.trim();
+        const username = rtspUsernameInput.value.trim();
+        const password = rtspPasswordInput.value;
+        if (username) payload.rtsp_username = username;
+        if (password) payload.rtsp_password = password;
+        if (clearRtspCredentials.checked) {
+            payload.rtsp_clear_credentials = true;
+        }
     }
 
     try {
@@ -364,6 +385,16 @@ function onRowsClick(event) {
         return performAction(camera, action);
     }
 }
+
+toggleRtspPassword.addEventListener("click", () => {
+    if (rtspPasswordInput.type === "password") {
+        rtspPasswordInput.type = "text";
+        toggleRtspPassword.textContent = "Скрий";
+    } else {
+        rtspPasswordInput.type = "password";
+        toggleRtspPassword.textContent = "Покажи";
+    }
+});
 
 function init() {
     kindSelect.addEventListener("change", syncKindFields);

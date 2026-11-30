@@ -162,6 +162,48 @@ class ConfigurationTests(unittest.TestCase):
         with self.assertRaises(CameraConfigurationError):
             self.secrets.decrypt(encrypted)
 
+    def test_rtsp_credentials_are_constructed_encoded_and_encrypted(self):
+        os.environ["CAMERA_CREDENTIAL_KEY"] = Fernet.generate_key().decode()
+        os.environ["CAMERA_RTSP_ENABLED"] = "1"
+        policy = CameraPolicy.from_environment() if False else self.policy
+        config = CameraConfiguration.prepare(
+            {
+                "name": "Remote",
+                "kind": "RTSP",
+                "rtsp_url": "rtsp://192.168.1.25/live?token=PUBLIC",
+                "rtsp_username": "user name",
+                "rtsp_password": "p@ss:word/?#",
+            },
+            self.policy,
+            self.secrets,
+        )
+        self.assertEqual(config.rtsp_host, "192.168.1.25")
+        source = config.capture_source(self.policy, self.secrets)
+        self.assertEqual(
+            source,
+            "rtsp://user%20name:p%40ss%3Aword%2F%3F%23@192.168.1.25/live?token=PUBLIC",
+        )
+        for secret in ("user name", "p@ss", "word/?#"):
+            self.assertNotIn(secret, config.source_ciphertext)
+            self.assertNotIn(secret, repr(config))
+
+    def test_rtsp_clear_credentials_removes_userinfo(self):
+        os.environ["CAMERA_CREDENTIAL_KEY"] = Fernet.generate_key().decode()
+        config = CameraConfiguration.prepare(
+            {
+                "name": "Remote",
+                "kind": "RTSP",
+                "rtsp_url": "rtsp://old:secret@192.168.1.25/live",
+                "rtsp_clear_credentials": True,
+            },
+            self.policy,
+            self.secrets,
+        )
+        self.assertEqual(
+            config.capture_source(self.policy, self.secrets),
+            "rtsp://192.168.1.25/live",
+        )
+
     def test_policy_rechecked_after_save(self):
         os.environ["CAMERA_CREDENTIAL_KEY"] = Fernet.generate_key().decode()
         config = self.prepare(name="Remote", kind="RTSP", rtsp_url="rtsp://192.168.1.25/live")
