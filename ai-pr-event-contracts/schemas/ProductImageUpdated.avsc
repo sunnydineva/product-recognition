@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "ProductImageUpdated",
+  "namespace": "com.aipr.events",
+  "doc": "Primary private product image has been uploaded.",
+  "fields": [
+    {"name": "productId", "type": "long"},
+    {"name": "imageKey", "type": "string"},
+    {"name": "imageVersion", "type": "string"}
+  ]
+}

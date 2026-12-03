@@ -30,6 +30,15 @@ spring:
         schema.registry.url: ${SCHEMA_REGISTRY_URL:http://localhost:8087}
         specific.avro.reader: true
 
+app:
+  r2:
+    endpoint-url: ${R2_ENDPOINT_URL:}
+    bucket: ${R2_BUCKET:}
+    product-image-prefix: ${R2_PRODUCT_IMAGE_PREFIX:stovkvision-products}
+    access-key-id: ${R2_ACCESS_KEY_ID:}
+    secret-access-key: ${R2_SECRET_ACCESS_KEY:}
+    region: ${R2_REGION:auto}
+
 springdoc:
   api-docs:
     path: /v3/api-docs

@@ -2,6 +2,7 @@ package org.sunnydineva.inventory.events;
 
 import com.aipr.events.ProductCreationRequested;
 import com.aipr.events.StockAdjustmentRequested;
+import com.aipr.events.ProductImageUpdated;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.sunnydineva.inventory.product.ProductService;
@@ -15,10 +16,23 @@ public class EventConsumer {
 
     private final ProductService productService;
     private final StockAdjustmentEventService stockEvents;
+    private final ProductImageEventService imageEvents;
 
-    public EventConsumer(ProductService productService, StockAdjustmentEventService stockEvents) {
+    @org.springframework.beans.factory.annotation.Autowired
+    public EventConsumer(ProductService productService, StockAdjustmentEventService stockEvents,
+                         ProductImageEventService imageEvents) {
         this.productService = productService;
         this.stockEvents = stockEvents;
+        this.imageEvents = imageEvents;
+    }
+
+    public EventConsumer(ProductService productService, StockAdjustmentEventService stockEvents) {
+        this(productService, stockEvents, null);
+    }
+
+    @KafkaListener(topics = "ai.product.image-updated", groupId = "inventory-service")
+    public void onProductImageUpdated(ProductImageUpdated event) {
+        imageEvents.apply(event);
     }
 
     @KafkaListener(topics = "ai.product.creation-requested", groupId = "inventory-service")

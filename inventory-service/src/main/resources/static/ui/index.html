@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>StockVision — Контрол на наличностите</title>
     <link rel="icon" href="/api/inventory/ui/stockvision.svg?v=1" type="image/svg+xml">
-    <link rel="stylesheet" href="/api/inventory/ui/style.css?v=8">
+    <link rel="stylesheet" href="/api/inventory/ui/style.css?v=9">
     <link rel="stylesheet" href="/footer.css?v=1">
 </head>
 <body>
@@ -45,7 +45,7 @@
         <div class="scroll">
             <table>
                 <caption>Канонични данни от inventory</caption>
-                <thead><tr><th>SKU</th><th>Име</th><th>Бележка</th><th>Наличност</th><th>Активен</th><th>Действие</th></tr></thead>
+                    <thead><tr><th>Изображение</th><th>SKU</th><th>Име</th><th>Бележка</th><th>Наличност</th><th>Активен</th><th>Действие</th></tr></thead>
                 <tbody id="products"></tbody>
             </table>
         </div>
@@ -58,6 +58,19 @@
     <section id="detail" aria-labelledby="selectedHeading" hidden>
         <h2 id="selectedHeading" tabindex="-1"></h2>
         <p id="selectedStock"></p>
+        <div class="product-image-panel">
+            <button id="enlargeImage" type="button" aria-label="Увеличи изображението" disabled>
+                <img id="selectedImage" alt="" hidden>
+                <span id="imagePlaceholder">Няма изображение</span>
+            </button>
+            <form id="replaceImageForm">
+                <label>Замени основното изображение
+                    <input id="replaceImage" type="file" accept="image/*" required>
+                </label>
+                <button id="replaceImageButton" type="submit">Качи самостоятелно</button>
+            </form>
+            <p id="imageStatus" role="status"></p>
+        </div>
         <form id="productForm">
             <fieldset id="productFields">
                 <legend>Данни за продукта</legend>
@@ -110,7 +123,11 @@
         „Приложено в inventory“ тук се показва само след успешен отговор за ръчна корекция.
     </aside>
 </main>
-<script type="module" src="/api/inventory/ui/app.js?v=5"></script>
+<dialog id="imageDialog" aria-label="Изображение на продукта">
+    <button id="closeImageDialog" type="button">Затвори</button>
+    <img id="largeImage" alt="Увеличено изображение на продукта">
+</dialog>
+<script type="module" src="/api/inventory/ui/app.js?v=6"></script>
 <div id="site-footer"></div>
 <script src="/footer.js?v=1" defer></script>
 </body>

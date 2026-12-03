@@ -15,6 +15,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -39,10 +40,13 @@ public class ProductController {
 
     private final ProductService productService;
     private final IdempotencyService idempotencyService;
+    private final ProductImageService imageService;
 
-    public ProductController(ProductService productService, IdempotencyService idempotencyService) {
+    public ProductController(ProductService productService, IdempotencyService idempotencyService,
+                             ProductImageService imageService) {
         this.productService = productService;
         this.idempotencyService = idempotencyService;
+        this.imageService = imageService;
     }
 
     @GetMapping
@@ -68,6 +72,20 @@ public class ProductController {
     @Operation(summary = "Get product")
     public ProductResponse get(@PathVariable Long id) {
         return productService.get(id);
+    }
+
+    @GetMapping("/by-sku")
+    @Operation(summary = "Get product by exact SKU")
+    public ProductResponse getBySku(@RequestParam String sku) {
+        return productService.getBySku(sku);
+    }
+
+    @GetMapping("/{id}/image")
+    @Operation(summary = "Get private primary product image")
+    public ResponseEntity<byte[]> image(@PathVariable Long id,
+            @RequestParam String version,
+            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
+        return imageService.getImage(id, version, ifNoneMatch);
     }
 
     @PatchMapping("/{id}")

@@ -150,6 +150,13 @@ public class ProductService {
         return toResponse(product);
     }
 
+    @Transactional(readOnly = true)
+    public ProductResponse getBySku(String sku) {
+        Product product = productRepository.findBySku(sku)
+                .orElseThrow(() -> new NotFoundException("Product not found by SKU: " + sku));
+        return toResponse(product);
+    }
+
     @Transactional
     public ProductResponse update(Long id, ProductUpdateRequest request) {
         stockRepository.findByProductIdForUpdate(id);
@@ -310,6 +317,9 @@ public class ProductService {
                 product.isActive(),
                 product.getCreatedAt(),
                 product.getUpdatedAt(),
+                product.getImageVersion(),
+                product.getImageVersion() == null ? null
+                        : "/api/inventory/v1/products/" + product.getId() + "/image?version=" + product.getImageVersion(),
                 new ProductResponse.StockResponse(quantity, stockUpdatedAt),
                 new ProductResponse.EffectiveSettingsResponse(
                         es.lowStockThreshold(),

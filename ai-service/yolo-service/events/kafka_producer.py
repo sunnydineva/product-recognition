@@ -25,7 +25,12 @@ class EventProducer:
         bootstrap = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
         schema_url = os.environ.get("SCHEMA_REGISTRY_URL", "http://localhost:8087")
 
-        self._schema_registry = SchemaRegistryClient({"url": schema_url})
+        # Keep schema-registry network work inside the image-outbox lease.
+        self._schema_registry = SchemaRegistryClient({
+            "url": schema_url,
+            "timeout": 10,
+            "max.retries": 0,
+        })
 
         self._stock_serializer = AvroSerializer(
             self._schema_registry,
@@ -35,6 +40,11 @@ class EventProducer:
         self._creation_serializer = AvroSerializer(
             self._schema_registry,
             _load_schema("ProductCreationRequested.avsc"),
+            to_dict=lambda obj, ctx: obj,
+        )
+        self._image_serializer = AvroSerializer(
+            self._schema_registry,
+            _load_schema("ProductImageUpdated.avsc"),
             to_dict=lambda obj, ctx: obj,
         )
         self._key_serializer = StringSerializer("utf_8")
@@ -53,6 +63,26 @@ class EventProducer:
                 "key.serializer": self._key_serializer,
             }
         )
+        self._image_producer = SerializingProducer({
+            "bootstrap.servers": bootstrap,
+            "value.serializer": self._image_serializer,
+            "key.serializer": self._key_serializer,
+        })
+
+    def send_product_image_updated(self, product_id: int, image_key: str, image_version: str) -> None:
+        delivery = {"error": None}
+        def report(error, message):
+            self._delivery_report(error, message)
+            delivery["error"] = error
+        self._image_producer.produce(
+            topic="ai.product.image-updated",
+            key=str(product_id),
+            value={"productId": product_id, "imageKey": image_key, "imageVersion": image_version},
+            on_delivery=report,
+        )
+        remaining = self._image_producer.flush(10)
+        if remaining or delivery["error"] is not None:
+            raise RuntimeError("ProductImageUpdated Kafka delivery failed")
 
     def _delivery_report(self, err, msg) -> None:
         if err is not None:
@@ -114,6 +144,7 @@ class EventProducer:
     def flush(self, timeout: float = 10.0) -> None:
         self._stock_producer.flush(timeout)
         self._creation_producer.flush(timeout)
+        self._image_producer.flush(timeout)
 
 
 _producer: EventProducer | None = None

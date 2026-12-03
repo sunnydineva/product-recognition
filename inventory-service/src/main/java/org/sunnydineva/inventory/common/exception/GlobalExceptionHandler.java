@@ -77,6 +77,15 @@ public class GlobalExceptionHandler {
         return detail;
     }
 
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public ProblemDetail handleResponseStatus(org.springframework.web.server.ResponseStatusException ex) {
+        String message = ex.getReason() == null ? "Request could not be completed" : ex.getReason();
+        ProblemDetail detail = ProblemDetail.forStatusAndDetail(ex.getStatusCode(), message);
+        detail.setTitle("Request Failed");
+        detail.setProperty("errorCode", "REQUEST_FAILED");
+        return detail;
+    }
+
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleGeneric(Exception ex) {
         ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "Unexpected error");

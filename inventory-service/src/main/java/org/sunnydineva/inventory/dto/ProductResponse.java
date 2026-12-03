@@ -11,6 +11,8 @@ public record ProductResponse(
         boolean active,
         Instant createdAt,
         Instant updatedAt,
+        String imageVersion,
+        String imageUrl,
         StockResponse stock,
         EffectiveSettingsResponse effectiveSettings
 ) {

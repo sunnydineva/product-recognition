@@ -5,6 +5,7 @@ let cameraVersion = 0, step = "capture", busy = false, recording = false;
 let clip = null, mimeType = "", playbackUrl = null;
 let currentSessionId = null, currentDetections = [], prepared = null, approved = false;
 let pageHidden = false;
+let primaryCropId = null;
 const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
 
 function message(text) { el("status").textContent = text; }
@@ -59,6 +60,7 @@ function resetPreview() {
     // The API has no DELETE session endpoint. Old sessions expire using server TTL.
     currentSessionId = null;
     currentDetections = [];
+    primaryCropId = null;
     prepared = null;
     el("previewImages").replaceChildren();
     el("previewActions").hidden = true;
@@ -198,6 +200,7 @@ async function handlePrepare(event) {
 }
 function renderPreview(detections) {
     currentDetections = detections;
+    primaryCropId = null;
     el("previewImages").replaceChildren();
     for (const [index, detection] of detections.entries()) {
         const item = document.createElement("div");
@@ -206,17 +209,30 @@ function renderPreview(detections) {
         image.src = detection.image;
         image.alt = `Изображение ${index + 1}`;
         const label = document.createElement("label");
+        const primaryLabel = document.createElement("label");
+        const primary = document.createElement("input");
+        primary.type = "radio";
+        primary.name = "primaryCrop";
+        primary.checked = false;
+        primary.onchange = () => { primaryCropId = detection.image_id; el("primaryImage").value = ""; };
+        primaryLabel.append(primary, document.createTextNode(" Основна"));
         const checkbox = document.createElement("input");
         checkbox.type = "checkbox";
         checkbox.checked = true;
         checkbox.className = "crop-checkbox";
         checkbox.dataset.index = String(index);
         label.append(checkbox, document.createTextNode(` Снимка ${index + 1}`));
-        item.append(image, label);
+        item.append(image, label, primaryLabel);
         el("previewImages").appendChild(item);
     }
     el("previewActions").hidden = !currentSessionId || !detections.length;
 }
+el("primaryImage").onchange = () => {
+    if (el("primaryImage").files.length) {
+        primaryCropId = null;
+        document.querySelectorAll('input[name="primaryCrop"]').forEach(radio => { radio.checked = false; });
+    }
+};
 async function handleApprove() {
     if (busy || approved || !currentSessionId || !prepared) return;
     const image_ids = [...document.querySelectorAll(".crop-checkbox:checked")]
@@ -230,11 +246,29 @@ async function handleApprove() {
             body: JSON.stringify({session_id: currentSessionId, image_ids,
                 name: prepared.name, note: prepared.note, initial_quantity: prepared.initial_quantity}),
         });
+        const primaryImage = el("primaryImage").files[0];
+        let primaryImageStatus = " Основна снимка не е избрана.";
+        if (primaryImage || primaryCropId) {
+            const form = new FormData();
+            if (primaryImage) form.append("image", primaryImage);
+            else {
+                form.append("session_id", currentSessionId);
+                form.append("image_id", primaryCropId);
+            }
+            try {
+                await jsonRequest(`/api/yolo/products/${encodeURIComponent(result.sku)}/primary-image`,
+                    {method: "POST", body: form});
+                primaryImageStatus = " Основното изображение е добавено в опашката за качване.";
+            } catch {
+                primaryImageStatus = " Изображението не е добавено в опашката; опитай да го качиш отделно по-късно.";
+            }
+        }
         approved = true;
         clip = null;
         clearPlayback();
         el("previewActions").hidden = true;
-        el("approvalStatus").textContent = `Записани ${result.approved_count} снимки за SKU ${result.sku}.`;
+        el("approvalStatus").textContent =
+            `Записани ${result.approved_count} снимки за SKU ${result.sku}.${primaryImageStatus}`;
         message("Продуктът е записан в AI. Доставката и прилагането в inventory не са потвърдени от този екран.");
         try {
             const db = await jsonRequest(`/api/yolo/products/db-status/${encodeURIComponent(result.sku)}`);

@@ -27,6 +27,7 @@ from enrollment.database import (
     count_product_embeddings,
 )
 from events.kafka_producer import get_producer
+from enrollment.product_images import optimize_webp, queue_image
 
 router = APIRouter()
 
@@ -326,6 +327,38 @@ async def approve_product_images(request: ApproveImagesRequest):
         request.session_id,
         embeddings,
     )
+
+
+@router.post("/api/yolo/products/{sku}/primary-image", tags=["Enrollment"])
+async def upload_primary_image(sku: str, image: UploadFile | None = File(None),
+                               session_id: str | None = Form(None),
+                               image_id: str | None = Form(None)):
+    """Optional independent primary-image replacement; failures never affect enrollment."""
+    if not sku.strip() or len(sku) > 128:
+        raise HTTPException(status_code=422, detail="Invalid SKU")
+    try:
+        if image is not None:
+            raw = await image.read(10 * 1024 * 1024 + 1)
+            if len(raw) > 10 * 1024 * 1024:
+                raise HTTPException(status_code=413, detail="Image is too large")
+        elif session_id and image_id:
+            from enrollment.sessions import get_preview_session, get_selected_images
+            session = get_preview_session(session_id)
+            if session.sku != sku.strip():
+                raise HTTPException(status_code=422, detail="SKU does not match preview")
+            selected = get_selected_images(session_id, [image_id])
+            raw = selected[0].path.read_bytes()
+        else:
+            raise HTTPException(status_code=422, detail="Choose a preview image or upload a file")
+        optimized = await run_in_threadpool(optimize_webp, raw)
+        await run_in_threadpool(queue_image, sku.strip(), optimized)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).warning("Optional primary image enqueue failed: %s", exc)
+        raise HTTPException(status_code=503, detail="Primary image could not be queued") from exc
+    return {"queued": True}
 
 
 @router.get("/api/products/db-status/{sku}", include_in_schema=False)

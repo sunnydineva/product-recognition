@@ -12,7 +12,7 @@ ingress:
     service: http://127.0.0.1:18102
 
   - hostname: stockvision.my-expenses.xyz
-    path: ^/(api/yolo/(detect|track|track-video|names|health|products/(preview|approve|db-status/[^/]+)|camera/(status|start|stop|stream|ws)|cameras(/[^/]+(/(start|stop|test|status|preview|results))?)?)|api/products/(preview|approve|db-status/[^/]+)|yolo/(docs(/oauth2-redirect)?|openapi[.]json|redoc)|docs(/oauth2-redirect)?|openapi[.]json|redoc|detect|track|track-video|yolo-names|health|stockvision[.]svg|footer[.](html|css|js)|enroll([.]js)?|camera-management([.]js)?|camera([.]js|/(status|start|stop|stream|ws))?)/?$
+    path: ^/(api/yolo/(detect|track|track-video|names|health|products/(preview|approve|db-status/[^/]+|[^/]+/primary-image)|camera/(status|start|stop|stream|ws)|cameras(/[^/]+(/(start|stop|test|status|preview|results))?)?)|api/products/(preview|approve|db-status/[^/]+)|yolo/(docs(/oauth2-redirect)?|openapi[.]json|redoc)|docs(/oauth2-redirect)?|openapi[.]json|redoc|detect|track|track-video|yolo-names|health|stockvision[.]svg|footer[.](html|css|js)|enroll([.]js)?|camera-management([.]js)?|camera([.]js|/(status|start|stop|stream|ws))?)/?$
     service: http://127.0.0.1:18101
 
   - hostname: stockvision.my-expenses.xyz
@@ -32,7 +32,7 @@ ingress:
   # YOLO canonical API (including WebSocket), docs, HTML/assets and legacy API.
   # Public root health/docs belong to YOLO; DINO root aliases remain local.
   - hostname: ai-product-recognition.my-expenses.xyz
-    path: ^/(api/yolo/(detect|track|track-video|names|health|products/(preview|approve|db-status/[^/]+)|camera/(status|start|stop|stream|ws))|api/products/(preview|approve|db-status/[^/]+)|yolo/(docs(/oauth2-redirect)?|openapi[.]json|redoc)|docs(/oauth2-redirect)?|openapi[.]json|redoc|detect|track|track-video|yolo-names|health|stockvision[.]svg|enroll([.]js)?|camera([.]js|/(status|start|stop|stream|ws))?)/?$
+    path: ^/(api/yolo/(detect|track|track-video|names|health|products/(preview|approve|db-status/[^/]+|[^/]+/primary-image)|camera/(status|start|stop|stream|ws))|api/products/(preview|approve|db-status/[^/]+)|yolo/(docs(/oauth2-redirect)?|openapi[.]json|redoc)|docs(/oauth2-redirect)?|openapi[.]json|redoc|detect|track|track-video|yolo-names|health|stockvision[.]svg|enroll([.]js)?|camera([.]js|/(status|start|stop|stream|ws))?)/?$
     service: http://127.0.0.1:18101
 
   # Inventory REST API, OpenAPI JSON and Swagger UI.

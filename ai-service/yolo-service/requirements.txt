@@ -12,4 +12,5 @@ cachetools
 attrs
 fastavro
 psycopg[binary]
+boto3
 cryptography

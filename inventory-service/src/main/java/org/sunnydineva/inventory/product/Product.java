@@ -31,6 +31,12 @@ public class Product {
     @Column(name = "note", columnDefinition = "TEXT")
     private String note;
 
+    @Column(name = "image_key")
+    private String imageKey;
+
+    @Column(name = "image_version")
+    private String imageVersion;
+
     @Column(name = "active", nullable = false)
     private boolean active = true;
 
@@ -94,6 +100,11 @@ public class Product {
     public String getNote() {
         return note;
     }
+
+    public String getImageKey() { return imageKey; }
+    public void setImageKey(String imageKey) { this.imageKey = imageKey; }
+    public String getImageVersion() { return imageVersion; }
+    public void setImageVersion(String imageVersion) { this.imageVersion = imageVersion; }
 
     public void setNote(String note) {
         this.note = note;

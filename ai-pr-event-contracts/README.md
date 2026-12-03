@@ -9,8 +9,11 @@ and consumed by the AI service and the inventory service.
 |--------|---------|
 | `ProductCreationRequested` | Create a new product in the inventory catalog. |
 | `StockAdjustmentRequested` | Increase or decrease stock for an existing product. |
+| `ProductImageUpdated` | Set a product's private primary image key and version. |
 
-Both schemas include an `eventId` (UUID) field for idempotent processing.
+The creation and stock schemas include an `eventId` (UUID). Image updates are
+idempotent by `(productId, imageVersion)`; the image event intentionally carries
+only `productId`, `imageKey`, and `imageVersion`.
 
 ## Layout
 
@@ -89,3 +92,4 @@ curl -X PUT \
 |-------|----------|----------|
 | `ai.product.creation-requested` | AI service | Inventory service |
 | `ai.product.stock-adjustment-requested` | AI service | Inventory service |
+| `ai.product.image-updated` | AI service | Inventory service |

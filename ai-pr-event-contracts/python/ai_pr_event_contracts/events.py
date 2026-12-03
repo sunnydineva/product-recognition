@@ -62,3 +62,10 @@ class StockAdjustmentRequested:
             timestamp=int(datetime.now(timezone.utc).timestamp() * 1000),
             note=note,
         )
+
+
+@dataclass
+class ProductImageUpdated:
+    product_id: int
+    image_key: str
+    image_version: str

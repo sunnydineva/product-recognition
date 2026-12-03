@@ -77,6 +77,27 @@ async function loadProducts() {
         for (const product of page.content) {
             const tr = row(el("products"), [product.sku, product.name, product.note,
                 product.stock.quantity, product.active ? "Да" : "Не"]);
+            const imageCell = document.createElement("td");
+            if (product.imageUrl) {
+                const thumb = document.createElement("img");
+                thumb.className = "product-thumb";
+                thumb.src = product.imageUrl;
+                thumb.alt = `Изображение ${product.name}`;
+                const enlarge = document.createElement("button");
+                enlarge.type = "button";
+                enlarge.className = "thumb-button";
+                enlarge.setAttribute("aria-label", `Увеличи изображението ${product.name}`);
+                enlarge.onclick = () => showLargeImage(product.imageUrl, product.name);
+                thumb.onerror = () => { const missing = document.createElement("span"); missing.className = "missing-thumb"; missing.textContent = "Няма"; enlarge.replaceWith(missing); };
+                enlarge.appendChild(thumb);
+                imageCell.appendChild(enlarge);
+            } else {
+                const missing = document.createElement("span");
+                missing.className = "missing-thumb";
+                missing.textContent = "Няма";
+                imageCell.appendChild(missing);
+            }
+            tr.insertBefore(imageCell, tr.firstChild);
             const td = document.createElement("td");
             const button = document.createElement("button");
             button.type = "button";
@@ -114,6 +135,7 @@ async function selectProduct(id, focus = true) {
         historyPage = 0;
         el("detail").hidden = el("historySection").hidden = false;
         el("selectedHeading").textContent = `${product.sku} — ${product.name}`;
+        setSelectedImage(product);
         el("selectedStock").textContent = `Наличност: ${product.stock.quantity}`;
         el("productName").value = nameDrafts.get(id) ?? product.name;
         productStatus(id);
@@ -125,6 +147,48 @@ async function selectProduct(id, focus = true) {
         await loadHistory();
     } catch (error) {
         if (version === selectionVersion) status("productsStatus", `Неуспешен избор: ${error.message}`, "error");
+    }
+}
+
+function setSelectedImage(product) {
+    const image = el("selectedImage");
+    const placeholder = el("imagePlaceholder");
+    image.onerror = () => { image.hidden = true; placeholder.hidden = false; el("enlargeImage").disabled = true; };
+    if (product.imageUrl) {
+        image.src = product.imageUrl;
+        image.alt = `Изображение ${product.name}`;
+        image.hidden = false;
+        placeholder.hidden = true;
+        el("enlargeImage").disabled = false;
+    } else {
+        image.removeAttribute("src");
+        image.hidden = true;
+        placeholder.hidden = false;
+        el("enlargeImage").disabled = true;
+    }
+}
+function showLargeImage(url, alt) {
+    el("largeImage").src = url;
+    el("largeImage").alt = `Увеличено изображение ${alt}`;
+    el("imageDialog").showModal();
+}
+async function waitForImageUpdate(id, oldVersion, selectedAtRequest) {
+    for (let attempt = 0; attempt < 12; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        if (selected?.id !== id || selectionVersion !== selectedAtRequest) return;
+        try {
+            const latest = await request(`/products/${id}`);
+            if (latest.imageVersion && latest.imageVersion !== oldVersion) {
+                selected = {...selected, imageUrl: latest.imageUrl, imageVersion: latest.imageVersion};
+                setSelectedImage(selected);
+                loadProducts();
+                status("imageStatus", "Основното изображение е обновено.", "success");
+                return;
+            }
+        } catch { /* Retry through the bounded polling window. */ }
+    }
+    if (selected?.id === id && selectionVersion === selectedAtRequest) {
+        status("imageStatus", "Изображението още се обработва. Обновете страницата след малко.", "error");
     }
 }
 
@@ -269,6 +333,30 @@ el("adjustForm").onsubmit = event => {
     }
 };
 el("retry").onclick = sendAdjustment;
+el("enlargeImage").onclick = () => selected?.imageUrl && showLargeImage(selected.imageUrl, selected.name);
+el("closeImageDialog").onclick = () => el("imageDialog").close();
+el("imageDialog").onclick = event => { if (event.target === el("imageDialog")) el("imageDialog").close(); };
+el("replaceImageForm").onsubmit = async event => {
+    event.preventDefault();
+    if (!selected) return;
+    const file = el("replaceImage").files[0];
+    if (!file) return status("imageStatus", "Изберете изображение.", "error");
+    const form = new FormData();
+    form.append("image", file);
+    const id = selected.id, oldVersion = selected.imageVersion, selectedAtRequest = selectionVersion;
+    el("replaceImageButton").disabled = true;
+    status("imageStatus", "Изпращане на самостоятелна замяна…");
+    try {
+        const response = await fetch(`/api/yolo/products/${encodeURIComponent(selected.sku)}/primary-image`, {method: "POST", body: form});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        status("imageStatus", "Качено в retry опашката. Изображението ще се появи след обработка.", "success");
+        el("replaceImage").value = "";
+        waitForImageUpdate(id, oldVersion, selectedAtRequest);
+    } catch (error) {
+        status("imageStatus", `Качването не е потвърдено: ${error.message}. Опитайте отново.`, "error");
+    } finally { el("replaceImageButton").disabled = false; }
+};
 try {
     adjustments = createAdjustments(sessionStorage);
     if (adjustments.pending) {

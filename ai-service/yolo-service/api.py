@@ -1,4 +1,5 @@
 from pathlib import Path
+from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 
@@ -16,6 +17,7 @@ from ultralytics import YOLO
 import numpy as np
 import cv2
 from enrollment.routes import router as enrollment_router
+from enrollment.product_images import start_outbox_worker
 from detection.crop import crop_object
 from detection.best_crop import (
     BestCropSaver,
@@ -24,6 +26,12 @@ from camera_control.router import router as camera_router
 from camera_control.management import router as camera_management_router
 import os
 import tempfile
+
+@asynccontextmanager
+async def lifespan(_app):
+    start_outbox_worker()
+    yield
+
 
 app = FastAPI(
     title="StockVision — YOLO API",
@@ -37,10 +45,12 @@ app = FastAPI(
     openapi_url="/yolo/openapi.json",
     redoc_url="/yolo/redoc",
     swagger_ui_oauth2_redirect_url="/yolo/docs/oauth2-redirect",
+    lifespan=lifespan,
 )
 app.include_router(enrollment_router)
 app.include_router(camera_router)
 app.include_router(camera_management_router)
+
 
 modelYolo = YOLO("models/yolo11s.pt")
 
