@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>StockVision — Контрол на наличностите</title>
     <link rel="icon" href="/api/inventory/ui/stockvision.svg?v=1" type="image/svg+xml">
-    <link rel="stylesheet" href="/api/inventory/ui/style.css?v=9">
-    <link rel="stylesheet" href="/footer.css?v=1">
+    <link rel="stylesheet" href="/api/inventory/ui/style.css?v=12">
+    <link rel="stylesheet" href="/footer.css?v=4">
 </head>
 <body>
 <header>
@@ -21,7 +21,7 @@
         <a href="/camera">Камера</a>
         <a href="/enroll">Добавяне на продукт</a>
         <a href="/api/inventory/ui/" aria-current="page">Наличности</a>
-        <details><summary>API документация</summary>
+        <details><summary><span class="nav-full">API документация</span><span class="nav-short">API</span></summary>
             <a href="/yolo/docs">YOLO API</a>
             <a href="/recognize/docs">DINOv2 API</a>
             <a href="/api/inventory/swagger-ui/index.html">Inventory API</a>
@@ -29,7 +29,6 @@
         <a href="/camera-management">Управление на камери</a>
     </nav>
     <h1>Контрол на наличностите</h1>
-    <p class="page-subtitle">Продукти, текуща наличност, история и ръчни корекции.</p>
 </header>
 <main>
     <section aria-labelledby="productsHeading">
@@ -127,7 +126,7 @@
     <button id="closeImageDialog" type="button">Затвори</button>
     <img id="largeImage" alt="Увеличено изображение на продукта">
 </dialog>
-<script type="module" src="/api/inventory/ui/app.js?v=6"></script>
+<script type="module" src="/api/inventory/ui/app.js?v=7"></script>
 <div id="site-footer"></div>
 <script src="/footer.js?v=1" defer></script>
 </body>

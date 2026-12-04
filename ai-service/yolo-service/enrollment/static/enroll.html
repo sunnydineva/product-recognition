@@ -6,7 +6,6 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <title>StockVision — Добавяне на продукт</title>
     <link rel="icon" href="/stockvision.svg?v=1" type="image/svg+xml">
-    <link rel="stylesheet" href="/footer.css">
     <style>
         * {
             box-sizing: border-box;
@@ -226,7 +225,32 @@
                 padding: 12px;
             }
         }
+        h1 { color: #152d45; font-size: clamp(1.5rem, 3vw, 2rem); }
+        .page-title { display: flex; align-items: center; gap: 12px; margin: 14px 0 8px; }
+        .page-title h1 { margin: 0; }
+        .page-title-icon {
+            display: grid;
+            width: 42px;
+            height: 42px;
+            flex: 0 0 auto;
+            place-items: center;
+            border: 1px solid #d5e3ed;
+            border-radius: 12px;
+            color: #155b9d;
+            background: #eaf3fa;
+        }
+        .page-title-icon svg { width: 24px; height: 24px; }
+        .site-header { padding: 8px 0; }
+        .app-nav { background: white; }
+        body > section { padding: 18px; background: white; border: 1px solid #dde3ea; border-radius: 14px; box-shadow: 0 5px 18px rgba(21,45,69,.04); }
+        input:not([type=checkbox]) { min-height: 46px; border-color: #b8c4d2; }
+        button { border-radius: 8px; font-weight: 600; transition: background-color .15s ease, transform .15s ease; }
+        button:not(:disabled):hover { filter: brightness(.94); }
+        :focus-visible { outline-offset: 3px; }
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+        @media (max-width: 600px) { .actions { flex-direction: column; } body > section { padding: 14px; } }
     </style>
+    <link rel="stylesheet" href="/footer.css?v=4">
 </head>
 <body>
 <header class="site-header">
@@ -241,15 +265,22 @@
     <a href="/enroll" aria-current="page">Добавяне на продукт</a>
     <a href="/api/inventory/ui/">Наличности</a>
     <details>
-        <summary>API документация</summary>
+        <summary><span class="nav-full">API документация</span><span class="nav-short">API</span></summary>
         <a href="/yolo/docs">YOLO API</a>
         <a href="/recognize/docs">DINOv2 API</a>
         <a href="/api/inventory/swagger-ui/index.html">Inventory API</a>
     </details>
     <a href="/camera-management">Управление на камери</a>
 </nav>
-<h1>Добавяне на продукт</h1>
-<p class="page-subtitle">Запис на изображения, SKU, име, бележка и начално количество.</p>
+<div class="page-title">
+    <span class="page-title-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M4 3.8h16v16.4H4z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+        </svg>
+    </span>
+    <h1>Добавяне на продукт</h1>
+</div>
 <p id="steps" role="status">1. Заснемане → 2. Данни → 3. Потвърждение</p>
 <section id="captureStep" aria-labelledby="captureHeading">
     <h2 id="captureHeading" tabindex="-1">1. Заснемане</h2>

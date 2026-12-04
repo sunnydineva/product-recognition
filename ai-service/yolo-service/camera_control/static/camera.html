@@ -8,7 +8,6 @@
     >
     <title>StockVision — Разпознаване с камера</title>
     <link rel="icon" href="/stockvision.svg?v=1" type="image/svg+xml">
-    <link rel="stylesheet" href="/footer.css">
 
     <style>
         * {
@@ -232,7 +231,33 @@
                 padding: 12px;
             }
         }
+        h1 { color: #152d45; font-size: clamp(1.5rem, 3vw, 2rem); }
+        .page-title { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 14px auto; }
+        .page-title h1 { margin: 0; }
+        .page-title-icon {
+            display: grid;
+            width: 42px;
+            height: 42px;
+            flex: 0 0 auto;
+            place-items: center;
+            border: 1px solid #d5e3ed;
+            border-radius: 12px;
+            color: #155b9d;
+            background: #eaf3fa;
+        }
+        .page-title-icon svg { width: 24px; height: 24px; }
+        .site-header { padding: 8px 0; }
+        .app-nav { background: white; }
+        section { border: 1px solid #dde3ea; box-shadow: 0 5px 18px rgba(21,45,69,.04); }
+        .camera-container { box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+        button { border-radius: 8px; font-weight: 600; transition: background-color .15s ease; }
+        button:not(:disabled):hover { filter: brightness(.94); }
+        th { color: #152d45; background: #f7f9fc; }
+        :focus-visible { outline-offset: 3px; }
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+        @media (max-width: 600px) { section { padding: 12px; } .actions { flex-wrap: wrap; } }
     </style>
+    <link rel="stylesheet" href="/footer.css?v=4">
 </head>
 
 <body>
@@ -247,9 +272,23 @@
     <a href="/camera" aria-current="page">Камера</a>
     <a href="/enroll">Добавяне на продукт</a>
     <a href="/api/inventory/ui/">Наличности</a>
+    <details>
+        <summary><span class="nav-full">API документация</span><span class="nav-short">API</span></summary>
+        <a href="/yolo/docs">YOLO API</a>
+        <a href="/recognize/docs">DINOv2 API</a>
+        <a href="/api/inventory/swagger-ui/index.html">Inventory API</a>
+    </details>
     <a href="/camera-management">Управление на камери</a>
 </nav>
-<h1>Разпознаване с камера</h1>
+<div class="page-title">
+    <span class="page-title-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none">
+            <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.2-1.5h4.6L15.5 6h2A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-9Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+            <circle cx="12" cy="12.5" r="3.3" stroke="currentColor" stroke-width="1.6"/>
+        </svg>
+    </span>
+    <h1>Разпознаване с камера</h1>
+</div>
 
 <div class="camera-container">
     <video

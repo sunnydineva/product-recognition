@@ -8,7 +8,6 @@
     >
     <title>StockVision — Управление на камери</title>
     <link rel="icon" href="/stockvision.svg?v=1" type="image/svg+xml">
-    <link rel="stylesheet" href="/footer.css">
 
     <style>
         * {
@@ -349,7 +348,19 @@
                 white-space: normal;
             }
         }
+        h1 { color: #152d45; font-size: clamp(1.5rem, 3vw, 2rem); }
+        .site-header { padding: 8px 0; }
+        .app-nav { background: white; }
+        section { border: 1px solid #dde3ea; box-shadow: 0 5px 18px rgba(21,45,69,.04); }
+        button, input, select { border-radius: 8px; }
+        button { font-weight: 600; transition: background-color .15s ease; }
+        button:not(:disabled):hover { filter: brightness(.94); }
+        table { border: 1px solid #dde3ea; border-radius: 8px; }
+        th { background: #f7f9fc; color: #152d45; }
+        :focus-visible { outline-offset: 3px; }
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
     </style>
+    <link rel="stylesheet" href="/footer.css?v=4">
 </head>
 
 <body>
@@ -365,7 +376,7 @@
     <a href="/enroll">Добавяне на продукт</a>
     <a href="/api/inventory/ui/">Наличности</a>
     <details>
-        <summary>API документация</summary>
+        <summary><span class="nav-full">API документация</span><span class="nav-short">API</span></summary>
         <a href="/yolo/docs">YOLO API</a>
         <a href="/recognize/docs">DINOv2 API</a>
         <a href="/api/inventory/swagger-ui/index.html">Inventory API</a>

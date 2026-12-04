@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>StockVision — Визуално управление на наличности</title>
     <link rel="icon" href="/stockvision.svg?v=1" type="image/svg+xml">
-    <link rel="stylesheet" href="/footer.css">
 
     <style>
+        * { box-sizing: border-box; }
         body {
             font-family: system-ui, sans-serif;
             max-width: 1000px;
@@ -46,6 +46,15 @@
             margin: 0 0 8px;
             color: #152d45;
         }
+        .card-icon {
+            display: none;
+            width: 22px;
+            height: 22px;
+            flex: 0 0 auto;
+            place-items: center;
+            color: #155b9d;
+        }
+        .card-icon svg { display: block; width: 100%; height: 100%; }
 
         nav a p {
             margin: 0;
@@ -63,35 +72,172 @@
 
         .note {
             margin: 28px 0 0;
-            line-height: 1.6;
+            padding: 16px 18px;
+            border-left: 4px solid #e1a518;
+            border-radius: 0 10px 10px 0;
+            background: #fff;
             color: #43566d;
+            line-height: 1.6;
         }
 
         .hero {
+            position: relative;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(260px, .82fr);
+            align-items: center;
+            gap: 20px;
+            min-height: 340px;
+            margin: 24px 0 18px;
+            padding: 28px 36px;
+            overflow: hidden;
+            border: 1px solid #d6e2ec;
+            border-radius: 20px;
+            background:
+                radial-gradient(ellipse at 82% 48%, rgba(112, 184, 255, .18), transparent 34%),
+                linear-gradient(118deg, #fff 8%, #f5f9fc 59%, #eaf3fa);
+            box-shadow: 0 14px 36px rgba(21, 45, 69, .07);
+        }
+
+        .hero-copy { position: relative; z-index: 1; }
+        .hero-kicker {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            margin: 0 0 15px;
+            color: #155b9d;
+            font-size: .73rem;
+            font-weight: 750;
+            letter-spacing: .14em;
+            text-transform: uppercase;
+        }
+        .hero-kicker::before {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #e1a518;
+            box-shadow: 0 0 0 4px rgba(225, 165, 24, .14);
+            content: "";
+        }
+        .hero-title {
             display: flex;
             align-items: center;
-            gap: 18px;
-            margin: 30px 0 6px;
+            gap: 14px;
         }
-
-        .hero img {
-            width: 72px;
-            height: 72px;
-            border-radius: 16px;
-            box-shadow: 0 8px 22px rgba(21, 45, 69, .18);
+        .hero-title img {
+            width: 52px;
+            height: 52px;
+            flex: 0 0 auto;
+            border-radius: 14px;
+            box-shadow: 0 8px 22px rgba(21, 45, 69, .16);
         }
-
         .hero h1 {
             margin: 0;
-            font-size: 2rem;
-            letter-spacing: -.02em;
-            color: #155b9d;
+            color: #152d45;
+            font-size: clamp(2.4rem, 5vw, 4rem);
+            letter-spacing: -.055em;
+            line-height: 1;
         }
-
         .hero .tagline {
-            margin: 4px 0 0;
-            font-size: 1rem;
-            color: #536276;
+            max-width: 390px;
+            margin: 14px 0 0;
+            color: #43566d;
+            font-size: clamp(1rem, 1.7vw, 1.15rem);
+            line-height: 1.65;
+        }
+        .hero-visual {
+            position: relative;
+            display: grid;
+            min-height: 265px;
+            place-items: center;
+            isolation: isolate;
+        }
+        .hero-orbit {
+            position: absolute;
+            width: min(25vw, 260px);
+            aspect-ratio: 1;
+            border: 1px solid rgba(21, 91, 157, .14);
+            border-radius: 50%;
+            transform: rotateX(68deg) rotate(-22deg);
+        }
+        .hero-orbit::after {
+            position: absolute;
+            top: 13%;
+            left: 18%;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #e1a518;
+            box-shadow: 0 0 15px rgba(225, 165, 24, .7);
+            content: "";
+        }
+        .scan-card {
+            position: relative;
+            display: grid;
+            width: 168px;
+            height: 184px;
+            place-items: center;
+            border: 1px solid rgba(21, 91, 157, .2);
+            border-radius: 24px;
+            background: linear-gradient(145deg, rgba(255,255,255,.92), rgba(226,239,249,.86));
+            box-shadow: 0 24px 58px rgba(21, 45, 69, .15), inset 0 1px white;
+            transform: rotate(-5deg);
+            animation: card-float 5s ease-in-out infinite;
+        }
+        .scan-card svg { width: 116px; height: 132px; overflow: visible; }
+        .scan-beam {
+            position: absolute;
+            z-index: 1;
+            top: 23px;
+            left: 17px;
+            right: 17px;
+            height: 2px;
+            border-radius: 50%;
+            background: #e1a518;
+            box-shadow: 0 0 12px rgba(225, 165, 24, .85);
+            animation: scan-down 3.2s ease-in-out infinite;
+        }
+        .scan-mark {
+            position: absolute;
+            width: 18px;
+            height: 18px;
+            border-color: #155b9d;
+            border-style: solid;
+            opacity: .8;
+        }
+        .scan-mark.one { top: 29px; left: 25px; border-width: 1.5px 0 0 1.5px; }
+        .scan-mark.two { right: 25px; bottom: 29px; border-width: 0 1.5px 1.5px 0; }
+        .scan-readout {
+            position: absolute;
+            right: -24px;
+            bottom: 22px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 12px;
+            border: 1px solid #dbe5ed;
+            border-radius: 10px;
+            color: #43566d;
+            background: rgba(255,255,255,.94);
+            box-shadow: 0 8px 24px rgba(21,45,69,.1);
+            font-size: .72rem;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .scan-readout::before {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #45a875;
+            box-shadow: 0 0 0 3px rgba(69,168,117,.12);
+            content: "";
+        }
+        @keyframes scan-down {
+            0%, 100% { transform: translateY(0); opacity: .55; }
+            50% { transform: translateY(118px); opacity: 1; }
+        }
+        @keyframes card-float {
+            0%, 100% { translate: 0 0; }
+            50% { translate: 0 -7px; }
         }
 
         .app-nav {
@@ -136,6 +282,7 @@
             font-weight: 700;
             border-bottom-color: #155b9d;
         }
+        .nav-short, .card-title-short { display: none; }
 
         @media (max-width: 600px) {
             body {
@@ -161,7 +308,78 @@
             }
         }
 
+        .app-nav { background: white; }
+        nav[aria-label="Основни екрани"] a { min-height: 190px; padding: 24px; border-radius: 14px; display:flex; flex-direction:column; justify-content:space-between; }
+        nav[aria-label="Основни екрани"] h2 { font-size: 1.2rem; }
+        :focus-visible { outline: 3px solid #e1a518; outline-offset: 3px; }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                scroll-behavior: auto !important;
+                animation-duration: .01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: .01ms !important;
+            }
+        }
+        @media (max-width: 700px) {
+            .hero {
+                grid-template-columns: minmax(0, 1fr) minmax(108px, .7fr);
+                gap: 5px;
+                min-height: 184px;
+                padding: 16px;
+                margin: 12px 0;
+                border-radius: 16px;
+            }
+            .hero-kicker { gap: 6px; margin-bottom: 9px; font-size: .61rem; letter-spacing: .1em; }
+            .hero-title { gap: 8px; }
+            .hero-title img { width: 34px; height: 34px; border-radius: 10px; }
+            .hero h1 { font-size: clamp(1.35rem, 6vw, 2rem); }
+            .hero .tagline { margin-top: 8px; font-size: .82rem; line-height: 1.4; }
+            .hero-visual { grid-row: auto; min-width: 0; min-height: 152px; }
+            .hero-orbit { width: 132px; }
+            .scan-card { width: 94px; height: 108px; border-radius: 17px; }
+            .scan-card svg { width: 67px; height: 80px; }
+            .scan-beam { top: 15px; left: 11px; right: 11px; }
+            .scan-readout { right: -22px; bottom: 5px; gap: 5px; padding: 6px 7px; font-size: .57rem; }
+            .scan-readout::before { width: 6px; height: 6px; }
+            .scan-mark { width: 12px; height: 12px; }
+            .scan-mark.one { top: 17px; left: 14px; }
+            .scan-mark.two { right: 14px; bottom: 17px; }
+            @keyframes scan-down { 0%, 100% { transform: translateY(0); opacity: .55; } 50% { transform: translateY(68px); opacity: 1; } }
+        }
+        @media (max-width: 600px) {
+            body { padding: 12px; }
+            nav[aria-label="Основни екрани"] {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: 8px;
+                margin: 10px 0 12px;
+            }
+            nav[aria-label="Основни екрани"] a {
+                min-width: 0;
+                min-height: 88px;
+                padding: 8px 5px;
+                align-items: center;
+                justify-content: center;
+                text-align: center;
+                border-radius: 11px;
+            }
+            nav[aria-label="Основни екрани"] h2 {
+                display: flex;
+                align-items: center;
+                flex-direction: column;
+                gap: 5px;
+                margin: 0;
+                font-size: .76rem;
+                line-height: 1.2;
+            }
+            .card-icon { display: inline-grid; width: 20px; height: 20px; }
+            nav[aria-label="Основни екрани"] p { display: none; }
+            .card-title-full { display: none; }
+            .card-title-short { display: inline; }
+            .note { margin-top: 10px; padding: 6px 9px; font-size: .72rem; line-height: 1.4; }
+        }
+
     </style>
+    <link rel="stylesheet" href="/footer.css?v=4">
 </head>
 <body>
 <nav class="app-nav" aria-label="Навигация">
@@ -170,7 +388,7 @@
     <a href="/enroll">Добавяне на продукт</a>
     <a href="/api/inventory/ui/">Наличности</a>
     <details>
-        <summary>API документация</summary>
+        <summary><span class="nav-full">API документация</span><span class="nav-short">API</span></summary>
         <a href="/yolo/docs">YOLO API</a>
         <a href="/recognize/docs">DINOv2 API</a>
         <a href="/api/inventory/swagger-ui/index.html">Inventory API</a>
@@ -178,18 +396,37 @@
     <a href="/camera-management">Управление на камери</a>
 </nav>
 <header class="hero">
-    <img src="/stockvision.svg?v=1" alt="" width="72" height="72">
-    <div>
-        <h1>StockVision</h1>
+    <div class="hero-copy">
+        <p class="hero-kicker">Виж · Разпознай · Управлявай</p>
+        <div class="hero-title">
+            <img src="/stockvision.svg?v=1" alt="" width="52" height="52">
+            <h1>StockVision</h1>
+        </div>
         <p class="tagline">Визуално управление на наличности</p>
+    </div>
+    <div class="hero-visual" aria-hidden="true">
+        <div class="hero-orbit"></div>
+        <div class="scan-card">
+            <span class="scan-beam"></span>
+            <span class="scan-mark one"></span>
+            <span class="scan-mark two"></span>
+            <svg viewBox="0 0 116 132" fill="none">
+                <path d="m58 15 34 19v48l-34 20-34-20V34l34-19Z" fill="#eaf3fa" stroke="#477394" stroke-width="2"/>
+                <path d="m24 34 34 20 34-20M58 54v48" stroke="#477394" stroke-width="2"/>
+                <path d="m42 25 34 20M42 25v15l34 20" stroke="#9bb7ca" stroke-width="1.5" opacity=".8"/>
+                <path d="M47 67h22M47 76h22M47 85h15" stroke="#155b9d" stroke-width="2.5" stroke-linecap="round"/>
+                <circle cx="58" cy="111" r="3" fill="#e1a518"/>
+            </svg>
+            <span class="scan-readout">Визуално сканиране</span>
+        </div>
     </div>
 </header>
 <nav aria-label="Основни екрани">
-    <a href="/enroll"><h2>Добавяне на продукт</h2>
+    <a href="/enroll"><h2><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4 3.8h16v16.4H4z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span><span class="card-title-full">Добавяне на продукт</span><span class="card-title-short">Добавяне</span></h2>
         <p>Запис на изображения, SKU, име, бележка и начално количество за нов продукт.</p></a>
-    <a href="/camera"><h2>Камера</h2>
+    <a href="/camera"><h2><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.2-1.5h4.6L15.5 6h2A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-9Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="12.5" r="3.3" stroke="currentColor" stroke-width="1.6"/></svg></span>Камера</h2>
         <p>Следене на обекти и показване на резултатите от разпознаване.</p></a>
-    <a href="/api/inventory/ui/"><h2>Контрол на наличностите</h2>
+    <a href="/api/inventory/ui/"><h2><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m12 3 8 4.3v9.4L12 21l-8-4.3V7.3L12 3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m4.5 7.5 7.5 4 7.5-4M12 11.5V20M8.5 5l7.5 4" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span><span class="card-title-full">Контрол на наличностите</span><span class="card-title-short">Наличности</span></h2>
         <p>Продукти, текуща наличност, история и ръчни корекции.</p></a>
 </nav>
 <p class="note">При разпознаване системата изпраща заявка за намаляване на наличността.
