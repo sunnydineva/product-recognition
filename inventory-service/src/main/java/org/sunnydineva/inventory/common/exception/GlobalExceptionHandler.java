@@ -1,20 +1,58 @@
 package org.sunnydineva.inventory.common.exception;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.ProblemDetail;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import jakarta.validation.ConstraintViolationException;
 
-import java.net.URI;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<?> handleMissingResource(NoResourceFoundException ex, WebRequest request) {
+        String path = request.getDescription(false).replaceFirst("^uri=", "");
+        boolean inventoryUiPath = path.equals("/api/inventory/ui")
+                || path.startsWith("/api/inventory/ui/");
+        boolean browserUiMiss = request.getHeader(HttpHeaders.ACCEPT) != null
+                && request.getHeader(HttpHeaders.ACCEPT).contains(MediaType.TEXT_HTML_VALUE)
+                && request instanceof ServletWebRequest servletRequest
+                && ("GET".equals(servletRequest.getHttpMethod().name())
+                    || "HEAD".equals(servletRequest.getHttpMethod().name()))
+                && (!path.startsWith("/api/inventory") || inventoryUiPath)
+                && !path.startsWith("/error");
+        if (browserUiMiss) {
+            try {
+                String page = new ClassPathResource("templates/404.html")
+                        .getContentAsString(StandardCharsets.UTF_8);
+                return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .contentType(MediaType.TEXT_HTML)
+                        .body(page);
+            } catch (IOException exception) {
+                throw new IllegalStateException("StockVision 404 page is unavailable", exception);
+            }
+        }
+        ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Not Found");
+        detail.setTitle("Not Found");
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(detail);
+    }
 
     @ExceptionHandler(NotFoundException.class)
     public ProblemDetail handleNotFound(NotFoundException ex) {

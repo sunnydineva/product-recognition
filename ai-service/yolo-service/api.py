@@ -6,8 +6,10 @@ from dotenv import load_dotenv
 # Load shared configuration before imports that read environment variables.
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
-from fastapi import FastAPI, UploadFile, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, UploadFile, HTTPException, Request
+from fastapi.exception_handlers import http_exception_handler
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.openapi.docs import (
     get_redoc_html,
     get_swagger_ui_html,
@@ -51,6 +53,25 @@ app.include_router(enrollment_router)
 app.include_router(camera_router)
 app.include_router(camera_management_router)
 
+NOT_FOUND_PAGE = Path(__file__).resolve().parent / "enrollment" / "static" / "404.html"
+
+
+@app.exception_handler(StarletteHTTPException)
+async def not_found_page(request: Request, exc: StarletteHTTPException):
+    path = request.url.path
+    html_navigation = (
+        exc.status_code == 404
+        and request.method in ("GET", "HEAD")
+        and "text/html" in request.headers.get("accept", "").lower()
+        and path != "/api"
+        and not path.startswith("/api/")
+        and not path.startswith(("/yolo/", "/recognize/", "/docs", "/redoc"))
+        and path not in ("/openapi.json",)
+    )
+    if html_navigation:
+        return HTMLResponse(NOT_FOUND_PAGE.read_text(encoding="utf-8"), status_code=404)
+    return await http_exception_handler(request, exc)
+
 
 modelYolo = YOLO("models/yolo11s.pt")
 
@@ -64,12 +85,19 @@ def legacy_openapi():
 
 @app.get("/privacy", include_in_schema=False)
 def privacy():
-    return FileResponse(PUBLIC_DIR / "privacy.html")
+    return public_page_or_404("privacy.html")
 
 
 @app.get("/data-deletion", include_in_schema=False)
 def data_deletion():
-    return FileResponse(PUBLIC_DIR / "data-deletion.html")
+    return public_page_or_404("data-deletion.html")
+
+
+def public_page_or_404(filename: str):
+    page = PUBLIC_DIR / filename
+    if not page.is_file():
+        raise HTTPException(status_code=404, detail="Страницата не е намерена.")
+    return FileResponse(page)
 
 
 FOOTER_DIR = Path(__file__).resolve().parent / "enrollment" / "static"

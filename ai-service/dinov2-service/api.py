@@ -4,10 +4,12 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile, Request
+from fastapi.exception_handlers import http_exception_handler
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, HTMLResponse
 from fastapi.openapi.docs import (
     get_redoc_html,
     get_swagger_ui_html,
@@ -41,6 +43,25 @@ app = FastAPI(
     redoc_url="/recognize/redoc",
     swagger_ui_oauth2_redirect_url="/recognize/docs/oauth2-redirect",
 )
+
+NOT_FOUND_PAGE = Path(__file__).resolve().parent / "static" / "404.html"
+
+
+@app.exception_handler(StarletteHTTPException)
+async def not_found_page(request: Request, exc: StarletteHTTPException):
+    path = request.url.path
+    html_navigation = (
+        exc.status_code == 404
+        and request.method in ("GET", "HEAD")
+        and "text/html" in request.headers.get("accept", "").lower()
+        and path != "/api"
+        and not path.startswith("/api/")
+        and not path.startswith(("/recognize/", "/docs", "/redoc"))
+        and path not in ("/openapi.json",)
+    )
+    if html_navigation:
+        return HTMLResponse(NOT_FOUND_PAGE.read_text(encoding="utf-8"), status_code=404)
+    return await http_exception_handler(request, exc)
 
 
 @app.get("/openapi.json", include_in_schema=False)

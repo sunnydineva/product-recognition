@@ -45,5 +45,12 @@ ingress:
     path: ^/(privacy|data-deletion)/?$
     service: http://127.0.0.1:18101
 
+  # Send browser route misses to YOLO's HTML/JSON-aware 404 boundary.
+  - hostname: stockvision.my-expenses.xyz
+    service: http://127.0.0.1:18101
+
+  - hostname: ai-product-recognition.my-expenses.xyz
+    service: http://127.0.0.1:18101
+
   # Fallback
   - service: http_status:404

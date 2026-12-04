@@ -70,7 +70,8 @@ async function loadProducts() {
     el("products").replaceChildren();
     el("productsPrev").disabled = el("productsNext").disabled = true;
     try {
-        const params = new URLSearchParams({page: productPage, size: 20, sort: "id,asc"});
+        const params = new URLSearchParams({page: productPage, size: 20, sort: "createdAt,desc"});
+        params.append("sort", "id,desc");
         if (query) params.set("search", query);
         const page = await request(`/products?${params}`);
         if (version !== productVersion) return;
